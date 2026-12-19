@@ -61,6 +61,7 @@ class StudyOverlay:
         self.blocked_apps = {a.lower().strip() for a in blocked_apps if a.strip()}
         self.allowed_apps |= {"python.exe", "pythonw.exe", "explorer.exe", "dwm.exe"}
         self.on_unlock = on_unlock
+        self._tick_n = 0
 
         self.root = tk.Tk()
         self.root.title("StudyLock")
@@ -69,10 +70,6 @@ class StudyOverlay:
         self.root.attributes("-topmost", True)
         self.root.protocol("WM_DELETE_WINDOW", self._deny_close)
         self.root.focus_force()
-        try:
-            self.root.grab_set_global()
-        except Exception:
-            pass
 
         tk.Label(
             self.root, text=self.block_name.upper(), font=("Segoe UI", 18, "bold"),
@@ -92,13 +89,12 @@ class StudyOverlay:
 
         self.bar = tk.Canvas(self.root, width=420, height=10, bg="#111", highlightthickness=0)
         self.bar.pack(pady=8)
-        self.bar_bg = self.bar.create_rectangle(0, 0, 420, 10, fill="#1e293b", outline="")
+        self.bar.create_rectangle(0, 0, 420, 10, fill="#1e293b", outline="")
         self.bar_fg = self.bar.create_rectangle(0, 0, 0, 10, fill="#3b82f6", outline="")
 
         if self.if_then:
             tk.Label(
-                self.root,
-                text=f"If urge → {self.if_then}",
+                self.root, text=f"If urge → {self.if_then}",
                 font=("Segoe UI", 12), fg="#94a3b8", bg="#000000",
                 wraplength=640, justify="center",
             ).pack(pady=10)
@@ -133,8 +129,8 @@ class StudyOverlay:
 
         self._block_keys()
         self._tick()
-        if HAS_PSUTIL:
-            self._watch_apps()
+        if HAS_PSUTIL and (self.allowed_apps or self.blocked_apps):
+            self.root.after(3000, self._watch_apps)
 
     def _deny_close(self) -> None:
         self.status.config(text="Not yet — the block is still running.")
@@ -142,10 +138,9 @@ class StudyOverlay:
     def _log_urge(self, _event=None) -> None:
         self.urge_count += 1
         self.urge_lbl.config(text=f"Urges logged: {self.urge_count}  (press U)")
-        if self.if_then:
-            self.status.config(text=f"Urge noticed. Do: {self.if_then}")
-        else:
-            self.status.config(text="Urge noticed. Ride it. It will pass.")
+        self.status.config(
+            text=f"Urge noticed. Do: {self.if_then}" if self.if_then else "Urge noticed. Ride it."
+        )
 
     def _block_keys(self) -> None:
         for seq in ("<Alt-F4>", "<Control-Escape>", "<Escape>"):
@@ -173,25 +168,26 @@ class StudyOverlay:
     def _tick(self) -> None:
         left = self._remaining()
         self.timer_lbl.config(text=self._fmt(left))
-        done = min(1.0, max(0.0, 1.0 - left / self.total))
-        pct = int(done * 100)
-        self.progress_lbl.config(text=f"{pct}% complete")
-        self.bar.coords(self.bar_fg, 0, 0, int(420 * done), 10)
+        # Update progress every other tick only
+        self._tick_n += 1
+        if self._tick_n % 2 == 0:
+            done = min(1.0, max(0.0, 1.0 - left / self.total))
+            self.progress_lbl.config(text=f"{int(done * 100)}% complete")
+            self.bar.coords(self.bar_fg, 0, 0, int(420 * done), 10)
         if left <= 0:
             self._finish(held=True)
             return
-        try:
-            self.root.attributes("-topmost", True)
-            self.root.focus_force()
-        except Exception:
-            pass
-        self.root.after(250, self._tick)
+        # Re-assert topmost rarely (not every tick)
+        if self._tick_n % 4 == 0:
+            try:
+                self.root.attributes("-topmost", True)
+            except Exception:
+                pass
+        self.root.after(500, self._tick)  # 2 FPS UI — smooth enough, potato-friendly
 
     def _normalize(self, name: str) -> str:
         name = name.lower().strip()
-        if not name.endswith(".exe"):
-            return name + ".exe"
-        return name
+        return name if name.endswith(".exe") else name + ".exe"
 
     def _is_allowed_proc(self, name: str) -> bool:
         n = self._normalize(name)
@@ -210,46 +206,32 @@ class StudyOverlay:
     def _watch_apps(self) -> None:
         if self._remaining() <= 0:
             return
-        killed = 0
+        # Only scan if we have rules; skip kernel-heavy full checks
         try:
-            for proc in psutil.process_iter(["name", "pid"]):
+            for proc in psutil.process_iter(["name"]):
                 name = proc.info.get("name") or ""
                 if not name or self._is_allowed_proc(name):
                     continue
                 try:
                     proc.terminate()
-                    killed += 1
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     pass
         except Exception:
             pass
-        if killed:
-            try:
-                self.status.config(text=f"Blocked {killed} app(s) — not yet")
-            except Exception:
-                pass
-        self.root.after(2000, self._watch_apps)
+        self.root.after(4000, self._watch_apps)  # every 4s — low CPU
 
     def _emergency(self, _event=None) -> None:
         if not self.pw_hash:
             return
-        pw = simpledialog.askstring(
-            "Emergency unlock", "Password:", show="*", parent=self.root
-        )
+        pw = simpledialog.askstring("Emergency unlock", "Password:", show="*", parent=self.root)
         if pw and hash_pw(pw) == self.pw_hash:
             self.held = False
-            if self.stake_note:
-                messagebox.showinfo(
-                    "StudyLock",
-                    f"Unlocked early.\nStake reminder: {self.stake_note}\nNot yet on the full block — next one.",
-                    parent=self.root,
-                )
-            else:
-                messagebox.showinfo(
-                    "StudyLock",
-                    "Unlocked early. Not yet on the full block — you can run the next one.",
-                    parent=self.root,
-                )
+            msg = (
+                f"Unlocked early.\nStake reminder: {self.stake_note}\nNot yet on the full block."
+                if self.stake_note
+                else "Unlocked early. Not yet on the full block."
+            )
+            messagebox.showinfo("StudyLock", msg, parent=self.root)
             self._finish(held=False)
         elif pw is not None:
             messagebox.showerror("StudyLock", "Wrong password. Not yet.", parent=self.root)
@@ -261,10 +243,6 @@ class StudyOverlay:
                 keyboard.unhook_all()
             except Exception:
                 pass
-        try:
-            self.root.grab_release()
-        except Exception:
-            pass
         self.root.destroy()
         self.on_unlock(
             {
