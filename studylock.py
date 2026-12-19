@@ -1,6 +1,5 @@
 """
-StudyLock — Windows study focus (Cold Turkey-style).
-Allowlisted sites/apps, Family DNS, Safe Search, black timer overlay.
+StudyLock — focus lock with behavioral design + Ultimate break games.
 """
 
 from __future__ import annotations
@@ -11,6 +10,7 @@ import tkinter as tk
 from tkinter import messagebox
 
 from studylock.adult_blocklist import ADULT_DOMAINS
+from studylock.games import open_game_launcher
 from studylock.network import (
     DEFAULT_VPN_PROCESSES,
     SAFESEARCH_HOST_LINES,
@@ -19,6 +19,7 @@ from studylock.network import (
     restore_all_network,
 )
 from studylock.overlay import StudyOverlay, hash_pw
+from studylock.rewards import show_completion_card
 from studylock.session import (
     apply_hosts_block,
     clear_session,
@@ -31,9 +32,12 @@ from studylock.session import (
 
 _PROXY: AllowlistProxy | None = None
 
+# Behavioral default: deep-work length (custom still allowed)
+DEFAULT_MINUTES = 90
+MIN_SUGGESTED = 50
+
 
 def unlock_cleanup() -> None:
-    """Return machine networking to normal and clear session."""
     global _PROXY
     if _PROXY:
         try:
@@ -51,12 +55,9 @@ def unlock_cleanup() -> None:
 
 
 def start_lock_session(session: dict) -> None:
-    """
-    Apply network rules once. They persist (hosts file, proxy registry, DNS).
-    On reboot, --resume applies them again. No battery-burning poll loop.
-    """
     global _PROXY
     end_unix = float(session["end_unix"])
+    start_unix = float(session.get("start_unix") or time.time())
     if end_unix <= time.time():
         unlock_cleanup()
         return
@@ -72,21 +73,38 @@ def start_lock_session(session: dict) -> None:
 
     if blocked or extra_hosts:
         apply_hosts_block(blocked, extra_hosts)
-
     if use_family_dns:
         apply_family_dns()
-
     if use_proxy and allowed_sites:
         _PROXY = AllowlistProxy(allowed_sites)
-        ok, _msg = _PROXY.start()
+        ok, _ = _PROXY.start()
         if not ok:
             _PROXY = None
 
-    def on_unlock() -> None:
+    def on_unlock(result: dict) -> None:
         unlock_cleanup()
+        show_completion_card(
+            block_name=result.get("block_name") or session.get("block_name") or "Study block",
+            minutes=int(result.get("minutes") or session.get("minutes") or 0),
+            urge_count=int(result.get("urge_count") or 0),
+            held=bool(result.get("held", True)),
+        )
+        # Ultimate: earned break with games
+        if session.get("ultimate") and result.get("held"):
+            break_min = int(session.get("break_minutes") or 10)
+            open_game_launcher(break_min)
 
-    app = StudyOverlay(end_unix, pw_hash, allowed_apps, blocked_apps, on_unlock)
-    app.run()
+    StudyOverlay(
+        end_unix,
+        pw_hash,
+        allowed_apps,
+        blocked_apps,
+        on_unlock,
+        start_unix=start_unix,
+        block_name=session.get("block_name") or "Study block",
+        if_then=session.get("if_then") or "",
+        stake_note=session.get("stake_note") or "",
+    ).run()
 
 
 class SetupUI:
@@ -100,83 +118,130 @@ class SetupUI:
     def __init__(self) -> None:
         self.root = tk.Tk()
         self.root.title("StudyLock")
-        self.root.geometry("560x740")
+        self.root.geometry("600x820")
         self.root.configure(bg=self.BG)
         self.root.resizable(False, False)
 
+        canvas = tk.Canvas(self.root, bg=self.BG, highlightthickness=0)
+        scroll = tk.Scrollbar(self.root, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(canvas, bg=self.BG)
+        canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.inner.bind(
+            "<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+
         tk.Label(
-            self.root, text="StudyLock", font=("Segoe UI", 26, "bold"),
+            self.inner, text="StudyLock", font=("Segoe UI", 26, "bold"),
             fg=self.FG, bg=self.BG,
-        ).pack(pady=(20, 2))
+        ).pack(pady=(16, 2))
         tk.Label(
-            self.root, text="Block distractions. Keep only what you need.",
+            self.inner, text="Focus first. Reward after. Science-backed.",
             font=("Segoe UI", 11), fg=self.MUTED, bg=self.BG,
-        ).pack(pady=(0, 14))
+        ).pack(pady=(0, 10))
 
-        outer = tk.Frame(self.root, bg=self.CARD, padx=20, pady=16)
-        outer.pack(fill="both", expand=True, padx=24, pady=6)
+        outer = tk.Frame(self.inner, bg=self.CARD, padx=18, pady=14)
+        outer.pack(fill="both", expand=True, padx=20, pady=6)
 
-        self._section(outer, "1. How long?")
-        self.duration = tk.StringVar(value="60")
+        self._section(outer, "1. Block name")
+        self.block_name = tk.Entry(
+            outer, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat"
+        )
+        self.block_name.pack(fill="x", pady=4)
+        self.block_name.insert(0, "Deep work")
+
+        self._section(outer, "2. Duration (default 90 min — deep work)")
+        self.duration = tk.StringVar(value=str(DEFAULT_MINUTES))
         row = tk.Frame(outer, bg=self.CARD)
         row.pack(fill="x", pady=6)
         for label, mins in [
-            ("1h", "60"), ("3h", "180"), ("6h", "360"), ("12h", "720"), ("1 day", "1440"),
+            ("50m", "50"), ("90m", "90"), ("2h", "120"), ("3h", "180"), ("1 day", "1440"),
         ]:
             self._chip(row, label, mins)
-
         cr = tk.Frame(outer, bg=self.CARD)
         cr.pack(fill="x", pady=4)
-        tk.Label(cr, text="Custom (minutes)", fg=self.MUTED, bg=self.CARD).pack(side="left")
+        tk.Label(cr, text="Custom minutes", fg=self.MUTED, bg=self.CARD).pack(side="left")
         self.custom_mins = tk.Entry(
-            cr, width=8, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat",
+            cr, width=8, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat"
         )
         self.custom_mins.pack(side="left", padx=10)
 
-        self._section(outer, "2. Allowed websites (only these open)")
+        self._section(outer, "3. Ultimate mode (study → break games)")
+        self.ultimate = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            outer,
+            text="Ultimate: after a held block, open Break Arena (games)",
+            variable=self.ultimate, fg=self.FG, bg=self.CARD, selectcolor=self.INPUT,
+            activebackground=self.CARD, activeforeground=self.FG, anchor="w",
+        ).pack(fill="x")
+        br = tk.Frame(outer, bg=self.CARD)
+        br.pack(fill="x", pady=4)
+        tk.Label(br, text="Break minutes", fg=self.MUTED, bg=self.CARD).pack(side="left")
+        self.break_mins = tk.Entry(
+            br, width=6, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat"
+        )
+        self.break_mins.insert(0, "10")
+        self.break_mins.pack(side="left", padx=8)
+
+        self._section(outer, "4. If–then plan (urge)")
         tk.Label(
-            outer, text="One domain per line. Everything else blocked via proxy.",
+            outer, text="If I feel the urge to escape, then I will…",
             fg=self.MUTED, bg=self.CARD, font=("Segoe UI", 9),
         ).pack(anchor="w")
-        self.sites_text = self._textbox(outer, "wikipedia.org\ngithub.com\nstackoverflow.com\n")
+        self.if_then = tk.Entry(
+            outer, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat"
+        )
+        self.if_then.pack(fill="x", pady=4)
+        self.if_then.insert(0, "stand up, breathe 5 times, return to the task")
 
-        self._section(outer, "3. Apps")
+        self._section(outer, "5. Stake (optional commitment)")
+        self.stake = tk.Entry(
+            outer, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat"
+        )
+        self.stake.pack(fill="x", pady=4)
+        self.stake.insert(0, "")
+        tk.Label(
+            outer, text="Example: next block +15 min · tell a friend · no dessert",
+            fg=self.MUTED, bg=self.CARD, font=("Segoe UI", 9),
+        ).pack(anchor="w")
+
+        self._section(outer, "6. Allowed websites")
+        self.sites_text = self._textbox(outer, "wikipedia.org\ngithub.com\nstackoverflow.com\n", h=3)
+
+        self._section(outer, "7. Apps")
         cols = tk.Frame(outer, bg=self.CARD)
         cols.pack(fill="x", pady=4)
         left = tk.Frame(cols, bg=self.CARD)
         right = tk.Frame(cols, bg=self.CARD)
         left.pack(side="left", fill="both", expand=True, padx=(0, 6))
         right.pack(side="left", fill="both", expand=True, padx=(6, 0))
-
-        tk.Label(left, text="Allowed (keep)", fg=self.FG, bg=self.CARD,
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(left, text="Allowed", fg=self.FG, bg=self.CARD, font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.apps_allow = self._textbox(left, "Code.exe\nchrome.exe\n", h=3)
-
-        tk.Label(right, text="Always block (+ VPNs auto)", fg=self.FG, bg=self.CARD,
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(right, text="Always block", fg=self.FG, bg=self.CARD, font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.apps_block = self._textbox(right, "Discord.exe\nSteam.exe\n", h=3)
 
-        self._section(outer, "4. Protection")
+        self._section(outer, "8. Protection")
         self.ban_adult = tk.BooleanVar(value=True)
         self.family_dns = tk.BooleanVar(value=True)
         self.safe_search = tk.BooleanVar(value=True)
         self.use_proxy = tk.BooleanVar(value=True)
         self.block_vpn = tk.BooleanVar(value=True)
         self.use_password = tk.BooleanVar(value=False)
-
         for text, var in [
-            ("Ban adult sites (hosts blocklist)", self.ban_adult),
-            ("Family DNS (CleanBrowsing Family)", self.family_dns),
-            ("Force Safe Search (Google / Bing)", self.safe_search),
-            ("Allowlist proxy — non-selected sites cannot load", self.use_proxy),
-            ("Block common VPN / tunnel apps", self.block_vpn),
+            ("Ban adult sites", self.ban_adult),
+            ("Family DNS", self.family_dns),
+            ("Safe Search", self.safe_search),
+            ("Allowlist proxy", self.use_proxy),
+            ("Block VPN apps", self.block_vpn),
             ("Emergency password", self.use_password),
         ]:
             tk.Checkbutton(
                 outer, text=text, variable=var, fg=self.FG, bg=self.CARD,
                 selectcolor=self.INPUT, activebackground=self.CARD,
                 activeforeground=self.FG, anchor="w",
-            ).pack(fill="x", pady=2)
+            ).pack(fill="x", pady=1)
 
         pw = tk.Frame(outer, bg=self.CARD)
         pw.pack(fill="x", pady=4)
@@ -188,38 +253,32 @@ class SetupUI:
         self.pw_entry.pack(side="left", padx=8)
 
         tk.Button(
-            self.root, text="Start study block",
+            self.inner, text="Start study block",
             font=("Segoe UI", 13, "bold"), bg=self.ACCENT, fg="#ffffff",
-            activebackground="#2563eb", activeforeground="#fff",
-            relief="flat", padx=20, pady=12, cursor="hand2",
+            activebackground="#2563eb", relief="flat", padx=20, pady=12,
             command=self._start,
-        ).pack(pady=16)
+        ).pack(pady=14)
 
         tk.Label(
-            self.root,
-            text="Run as Administrator for DNS + hosts.\n"
-                 "Rules applied once (and again after reboot). No poll loop.\n"
-                 "On unlock: full restore to normal.",
+            self.inner,
+            text="Press U during lock to log an urge.\n"
+                 "Finish strong → win screen → (Ultimate) Break Arena.",
             font=("Segoe UI", 9), fg=self.MUTED, bg=self.BG, justify="center",
-        ).pack(pady=(0, 14))
+        ).pack(pady=(0, 16))
 
-    def _section(self, parent: tk.Widget, title: str) -> None:
+    def _section(self, parent, title: str) -> None:
         tk.Label(
-            parent, text=title, font=("Segoe UI", 11, "bold"),
-            fg=self.FG, bg=self.CARD,
+            parent, text=title, font=("Segoe UI", 11, "bold"), fg=self.FG, bg=self.CARD,
         ).pack(anchor="w", pady=(12, 4))
 
-    def _chip(self, parent: tk.Frame, label: str, value: str) -> None:
-        def pick() -> None:
-            self.duration.set(value)
-
+    def _chip(self, parent, label: str, value: str) -> None:
         tk.Button(
-            parent, text=label, command=pick, relief="flat",
+            parent, text=label, command=lambda: self.duration.set(value), relief="flat",
             bg=self.INPUT, fg=self.FG, padx=10, pady=4,
             activebackground=self.ACCENT, activeforeground="#fff",
         ).pack(side="left", padx=3)
 
-    def _textbox(self, parent: tk.Widget, default: str, h: int = 4) -> tk.Text:
+    def _textbox(self, parent, default: str, h: int = 4) -> tk.Text:
         t = tk.Text(
             parent, height=h, bg=self.INPUT, fg=self.FG,
             insertbackground=self.FG, relief="flat", font=("Consolas", 10),
@@ -237,7 +296,18 @@ class SetupUI:
 
     def _start(self) -> None:
         custom = self.custom_mins.get().strip()
-        minutes = int(custom) if custom.isdigit() and int(custom) > 0 else int(self.duration.get())
+        if custom.isdigit() and int(custom) > 0:
+            minutes = int(custom)
+        else:
+            minutes = int(self.duration.get())
+
+        if minutes < MIN_SUGGESTED:
+            if not messagebox.askyesno(
+                "StudyLock",
+                f"{minutes} min is below the suggested minimum ({MIN_SUGGESTED}+).\n"
+                f"Short blocks train escape. Continue anyway?",
+            ):
+                return
 
         allowed_sites = []
         for s in self._lines(self.sites_text):
@@ -253,11 +323,10 @@ class SetupUI:
         blocked: list[str] = []
         if self.ban_adult.get():
             blocked.extend(ADULT_DOMAINS)
-
         distractors = [
-            "youtube.com", "www.youtube.com", "youtu.be",
-            "twitter.com", "x.com", "instagram.com", "facebook.com",
-            "reddit.com", "tiktok.com", "netflix.com", "twitch.tv", "discord.com",
+            "youtube.com", "www.youtube.com", "youtu.be", "twitter.com", "x.com",
+            "instagram.com", "facebook.com", "reddit.com", "tiktok.com",
+            "netflix.com", "twitch.tv", "discord.com",
         ]
         allow_set = set(allowed_sites)
         for d in distractors:
@@ -265,9 +334,7 @@ class SetupUI:
             if base not in allow_set and d not in allow_set:
                 blocked.append(d)
 
-        extra_hosts: list[str] = []
-        if self.safe_search.get():
-            extra_hosts.extend(SAFESEARCH_HOST_LINES)
+        extra_hosts = list(SAFESEARCH_HOST_LINES) if self.safe_search.get() else []
 
         pw_hash = None
         if self.use_password.get():
@@ -277,25 +344,29 @@ class SetupUI:
                 return
             pw_hash = hash_pw(pw)
 
-        if not allowed_sites and self.use_proxy.get():
-            if not messagebox.askyesno(
-                "StudyLock",
-                "No allowed websites listed.\nProxy would block almost all browsing.\nContinue?",
-            ):
-                return
+        break_minutes = 10
+        bm = self.break_mins.get().strip()
+        if bm.isdigit() and int(bm) > 0:
+            break_minutes = int(bm)
 
-        end_unix = time.time() + minutes * 60
+        start_unix = time.time()
+        end_unix = start_unix + minutes * 60
 
         ok, msg = apply_hosts_block(blocked, extra_hosts)
-        if not ok:
-            if not messagebox.askyesno("StudyLock", f"{msg}\n\nContinue anyway?"):
-                return
-
+        if not ok and not messagebox.askyesno("StudyLock", f"{msg}\n\nContinue anyway?"):
+            return
         if self.family_dns.get():
             apply_family_dns()
 
         session = {
+            "start_unix": start_unix,
             "end_unix": end_unix,
+            "minutes": minutes,
+            "block_name": self.block_name.get().strip() or "Study block",
+            "if_then": self.if_then.get().strip(),
+            "stake_note": self.stake.get().strip(),
+            "ultimate": self.ultimate.get(),
+            "break_minutes": break_minutes,
             "allowed_apps": apps_allow,
             "blocked_apps": apps_block,
             "allowed_sites": allowed_sites,
@@ -318,17 +389,13 @@ class SetupUI:
 def main() -> None:
     resume = "--resume" in sys.argv
     session = load_session()
-
     if session and float(session.get("end_unix", 0)) > time.time():
         start_lock_session(session)
         return
-
     if session:
         unlock_cleanup()
-
     if resume:
         return
-
     SetupUI().run()
 
 
