@@ -1,5 +1,6 @@
 """
-StudyLock — focus lock with behavioral design + Ultimate break games.
+StudyLock — focus lock with behavioral design + Ultimate break.
+Kept light: heavy modules load only when needed.
 """
 
 from __future__ import annotations
@@ -10,7 +11,6 @@ import tkinter as tk
 from tkinter import messagebox
 
 from studylock.adult_blocklist import ADULT_DOMAINS
-from studylock.games import open_game_launcher
 from studylock.network import (
     DEFAULT_VPN_PROCESSES,
     SAFESEARCH_HOST_LINES,
@@ -19,7 +19,6 @@ from studylock.network import (
     restore_all_network,
 )
 from studylock.overlay import StudyOverlay, hash_pw
-from studylock.rewards import show_completion_card
 from studylock.session import (
     apply_hosts_block,
     clear_session,
@@ -29,16 +28,17 @@ from studylock.session import (
     remove_startup,
     save_session,
 )
+from studylock.sounds import pause_media, stop_sounds
 
 _PROXY: AllowlistProxy | None = None
 
-# Behavioral default: deep-work length (custom still allowed)
 DEFAULT_MINUTES = 90
 MIN_SUGGESTED = 50
 
 
 def unlock_cleanup() -> None:
     global _PROXY
+    stop_sounds()
     if _PROXY:
         try:
             _PROXY.stop()
@@ -62,6 +62,10 @@ def start_lock_session(session: dict) -> None:
         unlock_cleanup()
         return
 
+    # Silence Spotify / YouTube / etc. before focus
+    pause_media()
+    stop_sounds()
+
     allowed_apps = session.get("allowed_apps") or []
     blocked_apps = session.get("blocked_apps") or []
     allowed_sites = session.get("allowed_sites") or []
@@ -83,16 +87,19 @@ def start_lock_session(session: dict) -> None:
 
     def on_unlock(result: dict) -> None:
         unlock_cleanup()
+        # Lazy imports — keep cold start / focus path light
+        from studylock.rewards import show_completion_card
+
         show_completion_card(
             block_name=result.get("block_name") or session.get("block_name") or "Study block",
             minutes=int(result.get("minutes") or session.get("minutes") or 0),
             urge_count=int(result.get("urge_count") or 0),
             held=bool(result.get("held", True)),
         )
-        # Ultimate: earned break with games
         if session.get("ultimate") and result.get("held"):
-            break_min = int(session.get("break_minutes") or 10)
-            open_game_launcher(break_min)
+            from studylock.games import open_game_launcher
+
+            open_game_launcher(int(session.get("break_minutes") or 10))
 
     StudyOverlay(
         end_unix,
@@ -138,7 +145,7 @@ class SetupUI:
             fg=self.FG, bg=self.BG,
         ).pack(pady=(16, 2))
         tk.Label(
-            self.inner, text="Focus first. Reward after. Science-backed.",
+            self.inner, text="Focus first. Reward after.",
             font=("Segoe UI", 11), fg=self.MUTED, bg=self.BG,
         ).pack(pady=(0, 10))
 
@@ -152,7 +159,7 @@ class SetupUI:
         self.block_name.pack(fill="x", pady=4)
         self.block_name.insert(0, "Deep work")
 
-        self._section(outer, "2. Duration (default 90 min — deep work)")
+        self._section(outer, "2. Duration (default 90 min)")
         self.duration = tk.StringVar(value=str(DEFAULT_MINUTES))
         row = tk.Frame(outer, bg=self.CARD)
         row.pack(fill="x", pady=6)
@@ -168,11 +175,11 @@ class SetupUI:
         )
         self.custom_mins.pack(side="left", padx=10)
 
-        self._section(outer, "3. Ultimate mode (study → break games)")
+        self._section(outer, "3. Ultimate break")
         self.ultimate = tk.BooleanVar(value=True)
         tk.Checkbutton(
             outer,
-            text="Ultimate: after a held block, open Break Arena (games)",
+            text="After held block: Games / Meditation / Spotify",
             variable=self.ultimate, fg=self.FG, bg=self.CARD, selectcolor=self.INPUT,
             activebackground=self.CARD, activeforeground=self.FG, anchor="w",
         ).pack(fill="x")
@@ -185,27 +192,18 @@ class SetupUI:
         self.break_mins.insert(0, "10")
         self.break_mins.pack(side="left", padx=8)
 
-        self._section(outer, "4. If–then plan (urge)")
-        tk.Label(
-            outer, text="If I feel the urge to escape, then I will…",
-            fg=self.MUTED, bg=self.CARD, font=("Segoe UI", 9),
-        ).pack(anchor="w")
+        self._section(outer, "4. If–then plan")
         self.if_then = tk.Entry(
             outer, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat"
         )
         self.if_then.pack(fill="x", pady=4)
         self.if_then.insert(0, "stand up, breathe 5 times, return to the task")
 
-        self._section(outer, "5. Stake (optional commitment)")
+        self._section(outer, "5. Stake (optional)")
         self.stake = tk.Entry(
             outer, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat"
         )
         self.stake.pack(fill="x", pady=4)
-        self.stake.insert(0, "")
-        tk.Label(
-            outer, text="Example: next block +15 min · tell a friend · no dessert",
-            fg=self.MUTED, bg=self.CARD, font=("Segoe UI", 9),
-        ).pack(anchor="w")
 
         self._section(outer, "6. Allowed websites")
         self.sites_text = self._textbox(outer, "wikipedia.org\ngithub.com\nstackoverflow.com\n", h=3)
@@ -259,13 +257,6 @@ class SetupUI:
             command=self._start,
         ).pack(pady=14)
 
-        tk.Label(
-            self.inner,
-            text="Press U during lock to log an urge.\n"
-                 "Finish strong → win screen → (Ultimate) Break Arena.",
-            font=("Segoe UI", 9), fg=self.MUTED, bg=self.BG, justify="center",
-        ).pack(pady=(0, 16))
-
     def _section(self, parent, title: str) -> None:
         tk.Label(
             parent, text=title, font=("Segoe UI", 11, "bold"), fg=self.FG, bg=self.CARD,
@@ -296,16 +287,12 @@ class SetupUI:
 
     def _start(self) -> None:
         custom = self.custom_mins.get().strip()
-        if custom.isdigit() and int(custom) > 0:
-            minutes = int(custom)
-        else:
-            minutes = int(self.duration.get())
+        minutes = int(custom) if custom.isdigit() and int(custom) > 0 else int(self.duration.get())
 
         if minutes < MIN_SUGGESTED:
             if not messagebox.askyesno(
                 "StudyLock",
-                f"{minutes} min is below the suggested minimum ({MIN_SUGGESTED}+).\n"
-                f"Short blocks train escape. Continue anyway?",
+                f"{minutes} min is below suggested ({MIN_SUGGESTED}+). Continue?",
             ):
                 return
 
@@ -335,7 +322,6 @@ class SetupUI:
                 blocked.append(d)
 
         extra_hosts = list(SAFESEARCH_HOST_LINES) if self.safe_search.get() else []
-
         pw_hash = None
         if self.use_password.get():
             pw = self.pw_entry.get()
