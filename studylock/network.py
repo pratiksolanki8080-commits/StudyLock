@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import select
 import socket
 import socketserver
@@ -44,7 +45,6 @@ DEFAULT_VPN_PROCESSES = [
     "wireguard.exe",
     "tunnelblick.exe",
     "windscribe.exe",
-    "windscribe.exe",
     "cyberghost.exe",
     "pia-client.exe",
     "privateinternetaccess.exe",
@@ -71,6 +71,8 @@ DEFAULT_VPN_PROCESSES = [
     "h2service.exe",
 ]
 
+_IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+
 
 def _run(cmd: list[str]) -> tuple[int, str]:
     try:
@@ -95,9 +97,24 @@ def _interface_names() -> list[str]:
     return names
 
 
+def _capture_adapter_dns(name: str) -> dict:
+    """Inspect whether an adapter uses DHCP or custom static DNS servers."""
+    code, out = _run(["netsh", "interface", "ip", "show", "dns", f"name={name}"])
+    if code != 0 or not out:
+        return {"mode": "dhcp", "servers": []}
+    lower = out.lower()
+    if "statically configured dns servers" in lower:
+        ips = [ip for ip in _IPV4_RE.findall(out) if ip not in FAMILY_DNS]
+        if ips:
+            return {"mode": "static", "servers": list(dict.fromkeys(ips))}
+    return {"mode": "dhcp", "servers": []}
+
+
 def snapshot_proxy() -> None:
-    """Save current user proxy settings before we change them."""
+    """Save current user proxy settings before we change them (never overwrite active backup)."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if PROXY_BACKUP.exists():
+        return
     data = {"ProxyEnable": 0, "ProxyServer": "", "ProxyOverride": ""}
     try:
         import winreg
@@ -148,7 +165,7 @@ def restore_proxy_from_snapshot() -> None:
         winreg.SetValueEx(key, "ProxyOverride", 0, winreg.REG_SZ, str(data.get("ProxyOverride", "")))
         winreg.CloseKey(key)
     except Exception:
-        set_system_proxy(False)
+        set_system_proxy(False, snapshot=False)
     try:
         if PROXY_BACKUP.exists():
             PROXY_BACKUP.unlink()
@@ -156,20 +173,43 @@ def restore_proxy_from_snapshot() -> None:
         pass
 
 
+def is_proxy_intact(host: str = "127.0.0.1", port: int = PROXY_PORT) -> bool:
+    """Verify the Windows user proxy registry still points to StudyLock."""
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            0,
+            winreg.KEY_READ,
+        )
+        enabled = int(winreg.QueryValueEx(key, "ProxyEnable")[0])
+        server = str(winreg.QueryValueEx(key, "ProxyServer")[0])
+        winreg.CloseKey(key)
+        return enabled == 1 and server.strip() == f"{host}:{port}"
+    except Exception:
+        return False
+
+
 def apply_family_dns() -> tuple[bool, str]:
-    """Snapshot that we switched to family DNS, then apply on all adapters."""
+    """Snapshot each adapter's pre-session DNS (DHCP or static), then apply Family DNS."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     names = _interface_names()
-    DNS_BACKUP.write_text(
-        json.dumps(
-            {
-                "mode": "dhcp_restore",
-                "interfaces": names,
-                "family_dns": list(FAMILY_DNS),
-            }
-        ),
-        encoding="utf-8",
-    )
+    if not DNS_BACKUP.exists():
+        adapters = {name: _capture_adapter_dns(name) for name in names}
+        DNS_BACKUP.write_text(
+            json.dumps(
+                {
+                    "mode": "per_adapter_restore",
+                    "interfaces": names,
+                    "adapters": adapters,
+                    "family_dns": list(FAMILY_DNS),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
     ok_any = False
     for name in names:
         c1, _ = _run(
@@ -181,25 +221,32 @@ def apply_family_dns() -> tuple[bool, str]:
     _run(["ipconfig", "/flushdns"])
     if ok_any:
         return True, "Family DNS applied (CleanBrowsing Family)."
-    return False, "Family DNS failed — run as Administrator."
+    return False, "Family DNS failed - run as Administrator."
 
 
 def restore_dns_to_normal() -> None:
-    """
-    Put DNS back to automatic (DHCP) on every interface we know about.
-    This is the standard 'absolute normal' for home Wi-Fi / router DNS.
-    """
+    """Restore each adapter's original DNS (custom static servers or DHCP)."""
     names = _interface_names()
+    adapters: dict[str, dict] = {}
     if DNS_BACKUP.exists():
         try:
             data = json.loads(DNS_BACKUP.read_text(encoding="utf-8"))
             for n in data.get("interfaces") or []:
                 if n not in names:
                     names.append(n)
+            if isinstance(data.get("adapters"), dict):
+                adapters = data["adapters"]
         except Exception:
             pass
     for name in names:
-        _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "dhcp"])
+        prev = adapters.get(name) or {"mode": "dhcp", "servers": []}
+        servers = prev.get("servers") or []
+        if prev.get("mode") == "static" and servers:
+            _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", servers[0], "primary"])
+            for idx, ip in enumerate(servers[1:], start=2):
+                _run(["netsh", "interface", "ip", "add", f"name={name}", ip, f"index={idx}"])
+        else:
+            _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "dhcp"])
     _run(["ipconfig", "/flushdns"])
     try:
         if DNS_BACKUP.exists():
@@ -208,11 +255,17 @@ def restore_dns_to_normal() -> None:
         pass
 
 
-def set_system_proxy(enable: bool, host: str = "127.0.0.1", port: int = PROXY_PORT) -> tuple[bool, str]:
+def set_system_proxy(
+    enable: bool,
+    host: str = "127.0.0.1",
+    port: int = PROXY_PORT,
+    *,
+    snapshot: bool = True,
+) -> tuple[bool, str]:
     try:
         import winreg
 
-        if enable:
+        if enable and snapshot:
             snapshot_proxy()
         key = winreg.OpenKey(
             winreg.HKEY_CURRENT_USER,
@@ -233,20 +286,22 @@ def set_system_proxy(enable: bool, host: str = "127.0.0.1", port: int = PROXY_PO
 
 
 def restore_all_network() -> None:
-    """
-    Full cleanup when a study session ends:
-    1) stop forcing our proxy (restore previous user proxy)
-    2) DNS back to DHCP on all adapters
-    3) flush DNS cache
-    Hosts file is restored separately in session.remove_hosts_block().
-    """
+    """Full cleanup when a study session ends."""
     restore_proxy_from_snapshot()
     restore_dns_to_normal()
     _run(["ipconfig", "/flushdns"])
 
 
+class _ReusableThreadingTCPServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
     allowed: set[str] = set()
+    blocked_domains: set[str] = set()
+    blocked_keywords: list[str] = []
+    allowlist_mode: bool = True
 
     def handle(self) -> None:
         try:
@@ -259,13 +314,17 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                 return
             method, target = parts[0].upper(), parts[1]
 
+            raw_headers: list[bytes] = []
             while True:
                 h = self.rfile.readline(65537)
                 if not h or h in (b"\r\n", b"\n"):
                     break
+                if not h.lower().startswith(b"proxy-connection:"):
+                    raw_headers.append(h)
 
             host = ""
             port = 80
+            path = "/"
             if method == "CONNECT":
                 hostport = target.split(":")
                 host = hostport[0].lower()
@@ -274,63 +333,152 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                 parsed = urlparse(target)
                 host = (parsed.hostname or "").lower()
                 port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                path = parsed.path or "/"
+                if parsed.query:
+                    path += "?" + parsed.query
 
-            if not self._is_allowed(host):
+            reason = self._block_reason(host, target)
+            if reason:
+                body = f"Blocked by StudyLock - {reason}\r\n".encode("utf-8", errors="ignore")
                 self.wfile.write(
-                    b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n"
-                    b"Blocked by StudyLock — site not on your allow list.\r\n"
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                    b"Connection: close\r\n\r\n" + body
                 )
                 return
 
             if method == "CONNECT":
                 self._tunnel(host, port)
             else:
-                self.wfile.write(b"HTTP/1.1 501 Not Implemented\r\nConnection: close\r\n\r\n")
+                self._forward_http(method, host, port, path, raw_headers)
         except Exception:
             return
 
-    def _is_allowed(self, host: str) -> bool:
-        if not host:
-            return False
-        if host in ("localhost", "127.0.0.1"):
-            return True
+    def _matches_domain(self, host: str, domain_set: set[str]) -> bool:
         host = host.lower().strip(".")
-        for a in self.allowed:
-            a = a.lower().strip(".")
-            if host == a or host.endswith("." + a):
+        for d in domain_set:
+            d = d.lower().strip(".")
+            if host == d or host.endswith("." + d):
                 return True
         return False
 
+    def _block_reason(self, host: str, target: str) -> str | None:
+        if not host:
+            return "missing host"
+        if host in ("localhost", "127.0.0.1"):
+            return None
+        # 1) Explicit custom blocked domains always win
+        if self.blocked_domains and self._matches_domain(host, self.blocked_domains):
+            return f"domain blocked ({host})"
+        # 2) Custom blocked keywords in host or URL target always win
+        haystack = f"{host} {target}".lower()
+        for kw in self.blocked_keywords:
+            if kw and kw in haystack:
+                return f"keyword blocked ({kw})"
+        # 3) Allowlist check when enabled
+        if self.allowlist_mode and not self._matches_domain(host, self.allowed):
+            return "site not on your allow list"
+        return None
+
     def _tunnel(self, host: str, port: int) -> None:
         try:
-            remote = socket.create_connection((host, port), timeout=10)
+            remote = socket.create_connection((host, port), timeout=12)
         except Exception:
             self.wfile.write(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
             return
         self.wfile.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+        self.wfile.flush()
+        self._relay(self.connection, remote)
+
+    def _forward_http(
+        self,
+        method: str,
+        host: str,
+        port: int,
+        path: str,
+        headers: list[bytes],
+    ) -> None:
+        try:
+            remote = socket.create_connection((host, port), timeout=12)
+        except Exception:
+            self.wfile.write(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+            return
+        req_head = f"{method} {path} HTTP/1.1\r\n".encode("iso-8859-1")
+        has_host = any(h.lower().startswith(b"host:") for h in headers)
+        if not has_host:
+            headers.insert(0, f"Host: {host}\r\n".encode("iso-8859-1"))
+        payload = req_head + b"".join(headers) + b"Connection: close\r\n\r\n"
+        try:
+            remote.sendall(payload)
+        except Exception:
+            remote.close()
+            return
         self._relay(self.connection, remote)
 
     def _relay(self, client: socket.socket, remote: socket.socket) -> None:
+        """Non-blocking buffered relay so heavy PDFs/videos never fail on BlockingIOError."""
         client.setblocking(False)
         remote.setblocking(False)
-        sockets = [client, remote]
+        buf_to_remote = bytearray()
+        buf_to_client = bytearray()
+        max_buf = 262144
         try:
             while True:
-                r, _, x = select.select(sockets, [], sockets, 30)
-                if x or not r:
+                rlist: list[socket.socket] = []
+                wlist: list[socket.socket] = []
+                if len(buf_to_remote) < max_buf:
+                    rlist.append(client)
+                if len(buf_to_client) < max_buf:
+                    rlist.append(remote)
+                if buf_to_remote:
+                    wlist.append(remote)
+                if buf_to_client:
+                    wlist.append(client)
+
+                r, w, x = select.select(rlist, wlist, [client, remote], 60)
+                if x or (not r and not w):
                     break
-                for s in r:
-                    other = remote if s is client else client
+
+                if client in r:
                     try:
-                        data = s.recv(65536)
-                    except Exception:
-                        return
-                    if not data:
-                        return
+                        chunk = client.recv(65536)
+                        if not chunk:
+                            break
+                        buf_to_remote.extend(chunk)
+                    except BlockingIOError:
+                        pass
+                    except OSError:
+                        break
+
+                if remote in r:
                     try:
-                        other.sendall(data)
-                    except Exception:
-                        return
+                        chunk = remote.recv(65536)
+                        if not chunk:
+                            break
+                        buf_to_client.extend(chunk)
+                    except BlockingIOError:
+                        pass
+                    except OSError:
+                        break
+
+                if remote in w and buf_to_remote:
+                    try:
+                        sent = remote.send(buf_to_remote)
+                        if sent > 0:
+                            del buf_to_remote[:sent]
+                    except BlockingIOError:
+                        pass
+                    except OSError:
+                        break
+
+                if client in w and buf_to_client:
+                    try:
+                        sent = client.send(buf_to_client)
+                        if sent > 0:
+                            del buf_to_client[:sent]
+                    except BlockingIOError:
+                        pass
+                    except OSError:
+                        break
         finally:
             try:
                 remote.close()
@@ -339,8 +487,17 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
 
 
 class AllowlistProxy:
-    def __init__(self, allowed_domains: list[str], port: int = PROXY_PORT):
+    def __init__(
+        self,
+        allowed_domains: list[str],
+        port: int = PROXY_PORT,
+        *,
+        blocked_domains: list[str] | None = None,
+        blocked_keywords: list[str] | None = None,
+        allowlist_mode: bool = True,
+    ):
         self.port = port
+        self.allowlist_mode = allowlist_mode
         self.allowed = {d.lower().strip() for d in allowed_domains if d.strip()}
         self.allowed |= {
             "googleapis.com",
@@ -354,26 +511,41 @@ class AllowlistProxy:
             "brave.com",
             "cloudflare.com",
         }
-        self._server: socketserver.ThreadingTCPServer | None = None
+        self.blocked_domains = {
+            d.lower().strip().removeprefix("http://").removeprefix("https://").split("/")[0]
+            for d in (blocked_domains or [])
+            if d.strip()
+        }
+        self.blocked_keywords = [
+            k.lower().strip() for k in (blocked_keywords or []) if k.strip()
+        ]
+        self._server: _ReusableThreadingTCPServer | None = None
         self._thread: threading.Thread | None = None
 
     def start(self) -> tuple[bool, str]:
         try:
-            handler = type("Handler", (_AllowlistProxyHandler,), {"allowed": self.allowed})
-            self._server = socketserver.ThreadingTCPServer(("127.0.0.1", self.port), handler)
-            self._server.daemon_threads = True
+            handler = type(
+                "Handler",
+                (_AllowlistProxyHandler,),
+                {
+                    "allowed": self.allowed,
+                    "blocked_domains": self.blocked_domains,
+                    "blocked_keywords": self.blocked_keywords,
+                    "allowlist_mode": self.allowlist_mode,
+                },
+            )
+            self._server = _ReusableThreadingTCPServer(("127.0.0.1", self.port), handler)
             self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
             self._thread.start()
-            ok, msg = set_system_proxy(True, "127.0.0.1", self.port)
+            ok, msg = set_system_proxy(True, "127.0.0.1", self.port, snapshot=True)
             if not ok:
                 self.stop()
                 return False, msg
-            return True, f"Allowlist proxy on 127.0.0.1:{self.port}"
+            return True, f"StudyLock proxy on 127.0.0.1:{self.port}"
         except Exception as e:
             return False, f"Proxy start failed: {e}"
 
     def stop(self) -> None:
-        # Prefer full snapshot restore over blind disable
         restore_proxy_from_snapshot()
         if self._server:
             try:
@@ -381,4 +553,4 @@ class AllowlistProxy:
                 self._server.server_close()
             except Exception:
                 pass
-        self._server = None
+            self._server = None
