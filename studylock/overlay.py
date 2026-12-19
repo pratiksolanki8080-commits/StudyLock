@@ -1,0 +1,1169 @@
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import math
+import os
+import threading
+import time
+import tkinter as tk
+from typing import Callable
+
+from studylock.session import load_parking_lot, save_parking_lot
+from studylock.sounds import AUDIO_PRESETS, is_binaural_preset, play_loop, play_once, stop_sounds
+
+try:
+    import keyboard
+
+    HAS_KEYBOARD = True
+except Exception:
+    HAS_KEYBOARD = False
+
+try:
+    import psutil
+
+    HAS_PSUTIL = True
+except Exception:
+    HAS_PSUTIL = False
+
+BG = "#0E1014"
+CARD = "#161920"
+INPUT = "#1E222B"
+FG = "#EAE6DF"
+MUTED = "#9AA0A6"
+AMBER = "#D4A373"
+SAGE = "#81B29A"
+DANGER = "#E07A5F"
+
+ESSENTIAL_PROCS = {
+    "python.exe",
+    "pythonw.exe",
+    "explorer.exe",
+    "dwm.exe",
+    "csrss.exe",
+    "svchost.exe",
+    "lsass.exe",
+    "winlogon.exe",
+    "taskhostw.exe",
+    "ctfmon.exe",
+    "sihost.exe",
+    "fontdrvhost.exe",
+    "searchhost.exe",
+    "startmenuexperiencehost.exe",
+    "shellexperiencehost.exe",
+    "runtimebroker.exe",
+    "conhost.exe",
+    "audiodg.exe",
+    "applicationframehost.exe",
+    "lockapp.exe",
+    "textinputhost.exe",
+}
+
+
+def hash_pw(password: str) -> str:
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+
+def _get_foreground_info() -> tuple[int, int, str]:
+    """Return (hwnd, pid, window_title) for the active Windows foreground window."""
+    if os.name != "nt":
+        return 0, 0, ""
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = int(user32.GetForegroundWindow())
+        if not hwnd:
+            return 0, 0, ""
+        length = int(user32.GetWindowTextLengthW(hwnd))
+        title = ""
+        if length > 0:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value
+        pid = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return hwnd, int(pid.value), title
+    except Exception:
+        return 0, 0, ""
+
+
+def _minimize_hwnd(hwnd: int) -> None:
+    if os.name != "nt" or not hwnd:
+        return
+    try:
+        ctypes.windll.user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+    except Exception:
+        pass
+
+
+class StudyOverlay:
+    def __init__(
+        self,
+        end_unix: float,
+        pw_hash: str | None,
+        allowed_apps: list[str],
+        blocked_apps: list[str],
+        on_unlock: Callable[[dict], None],
+        *,
+        start_unix: float | None = None,
+        block_name: str = "Study block",
+        if_then: str = "",
+        stake_note: str = "",
+        audio_preset: str = "none",
+        mode: str = "countdown",
+        is_warmup: bool = False,
+        urge_gate_seconds: int = 90,
+        blocked_keywords: list[str] | None = None,
+        on_extend: Callable[[float, str], None] | None = None,
+    ) -> None:
+        self.start_unix = float(start_unix or time.time())
+        self.end_unix = float(end_unix)
+        self.total = max(1.0, self.end_unix - self.start_unix)
+        self.pw_hash = pw_hash
+        self.allowed_apps = {self._normalize(a) for a in (allowed_apps or []) if a.strip()}
+        self.blocked_apps = {self._normalize(a) for a in (blocked_apps or []) if a.strip()}
+        self.blocked_keywords = [k.lower().strip() for k in (blocked_keywords or []) if k.strip()]
+        self.on_unlock = on_unlock
+        self.on_extend = on_extend
+        self.block_name = block_name or "Study block"
+        self.if_then = if_then or ""
+        self.stake_note = stake_note or ""
+        self.audio_preset = audio_preset or "none"
+        self.mode = mode if mode in ("countdown", "flowtime") else "countdown"
+        self.is_warmup = bool(is_warmup)
+        self.urge_gate_seconds = max(5, int(urge_gate_seconds))
+
+        self.urge_count = 0
+        self.parking_lot: list[str] = load_parking_lot()
+        self._own_pid = os.getpid()
+        self._finished = False
+        self._stop_evt = threading.Event()
+        self._tick_n = 0
+        self._zen_mode = False
+        self._peek_until = 0.0
+        self._in_pill_mode = False
+        self._urge_open = False
+        self._warmup_prompt_open = False
+        self._last_nudge_at = 0.0
+
+        self.root = tk.Tk()
+        self.root.title("StudyLock")
+        self.root.configure(bg=BG)
+        self.root.attributes("-fullscreen", True)
+        self.root.attributes("-topmost", True)
+        self.root.protocol("WM_DELETE_WINDOW", lambda: None)
+
+        self._pill_win: tk.Toplevel | None = None
+        self._pill_time_lbl: tk.Label | None = None
+        self._pill_audio_btn: tk.Button | None = None
+        self._pill_dot: tk.Canvas | None = None
+        self._park_win: tk.Toplevel | None = None
+        self._urge_frame: tk.Frame | None = None
+        self._warmup_frame: tk.Frame | None = None
+
+        self._build_ui()
+        self._block_keys()
+
+    @staticmethod
+    def _normalize(name: str) -> str:
+        name = name.lower().strip()
+        if not name:
+            return ""
+        return name if name.endswith(".exe") else name + ".exe"
+
+    def _is_allowed_proc(self, proc_name: str) -> bool:
+        """Exact lowercase .exe matching (closes prefix loophole)."""
+        norm = self._normalize(proc_name)
+        if not norm:
+            return False
+        if norm in ESSENTIAL_PROCS:
+            return True
+        if norm in self.blocked_apps:
+            return False
+        if not self.allowed_apps:
+            return False
+        return norm in self.allowed_apps
+
+    def _build_ui(self) -> None:
+        # Subtle top bar
+        top = tk.Frame(self.root, bg=BG)
+        top.pack(fill="x", padx=32, pady=(24, 0))
+
+        mode_txt = "FLOWTIME" if self.mode == "flowtime" else ("5-MIN WARMUP" if self.is_warmup else "DEEP FOCUS")
+        self.mode_badge = tk.Label(
+            top,
+            text=f"● {mode_txt}",
+            font=("Segoe UI", 10, "bold"),
+            fg=SAGE,
+            bg=BG,
+        )
+        self.mode_badge.pack(side="left")
+
+        right_top = tk.Frame(top, bg=BG)
+        right_top.pack(side="right")
+
+        self.zen_btn = tk.Button(
+            right_top,
+            text="Zen Mode (Hide Digits)",
+            command=self._toggle_zen,
+            bg=CARD,
+            fg=FG,
+            activebackground=INPUT,
+            activeforeground=FG,
+            relief="flat",
+            padx=12,
+            pady=6,
+            font=("Segoe UI", 9),
+        )
+        self.zen_btn.pack(side="left", padx=4)
+
+        self.park_btn = tk.Button(
+            right_top,
+            text=self._park_btn_text(),
+            command=self._open_parking_lot,
+            bg=CARD,
+            fg=AMBER,
+            activebackground=INPUT,
+            activeforeground=FG,
+            relief="flat",
+            padx=12,
+            pady=6,
+            font=("Segoe UI", 9, "bold"),
+        )
+        self.park_btn.pack(side="left", padx=4)
+
+        if self.allowed_apps:
+            tk.Button(
+                right_top,
+                text="Focus Pill (Use Allowed Apps)",
+                command=self._enter_pill_mode,
+                bg=SAGE,
+                fg="#0E1014",
+                activebackground="#6FA088",
+                relief="flat",
+                padx=12,
+                pady=6,
+                font=("Segoe UI", 9, "bold"),
+            ).pack(side="left", padx=4)
+
+        # Center content
+        center = tk.Frame(self.root, bg=BG)
+        center.place(relx=0.5, rely=0.47, anchor="center")
+
+        tk.Label(
+            center,
+            text=self.block_name,
+            font=("Segoe UI", 22, "bold"),
+            fg=FG,
+            bg=BG,
+        ).pack(pady=(0, 8))
+
+        # Timer + Zen Breathing Canvas container
+        self.timer_holder = tk.Frame(center, bg=BG)
+        self.timer_holder.pack(pady=(4, 10))
+
+        self.timer_lbl = tk.Label(
+            self.timer_holder,
+            text="00:00:00",
+            font=("Consolas", 64, "bold"),
+            fg=FG,
+            bg=BG,
+        )
+        self.timer_lbl.pack()
+
+        self.zen_canvas = tk.Canvas(self.timer_holder, width=220, height=220, bg=BG, highlightthickness=0)
+        self.zen_ring_bg = self.zen_canvas.create_oval(24, 24, 196, 196, outline=INPUT, width=8)
+        self.zen_arc = self.zen_canvas.create_arc(
+            24, 24, 196, 196, start=90, extent=0, style="arc", outline=SAGE, width=8
+        )
+        self.zen_dot = self.zen_canvas.create_oval(84, 84, 136, 136, fill=CARD, outline=AMBER, width=2)
+        self.zen_txt = self.zen_canvas.create_text(
+            110, 110, text="Zen", fill=MUTED, font=("Consolas", 13, "bold")
+        )
+        self.zen_canvas.bind("<Enter>", lambda _e: self._peek_timer())
+
+        # Progress bar (countdown mode)
+        self.bar = tk.Canvas(center, width=420, height=8, bg=INPUT, highlightthickness=0)
+        self.bar.pack(pady=(6, 4))
+        self.bar_fg = self.bar.create_rectangle(0, 0, 0, 8, fill=SAGE, outline="")
+
+        self.progress_lbl = tk.Label(center, text="", font=("Segoe UI", 10), fg=MUTED, bg=BG)
+        self.progress_lbl.pack(pady=(0, 12))
+
+        # Audio selector (Binaural beats & Noise)
+        audio_card = tk.Frame(center, bg=CARD, padx=16, pady=12)
+        audio_card.pack(pady=(4, 10))
+
+        ahdr = tk.Frame(audio_card, bg=CARD)
+        ahdr.pack(fill="x")
+        tk.Label(ahdr, text="Study Audio", font=("Segoe UI", 10, "bold"), fg=FG, bg=CARD).pack(side="left")
+        self.headphones_lbl = tk.Label(
+            ahdr,
+            text="",
+            font=("Segoe UI", 9),
+            fg=AMBER,
+            bg=CARD,
+        )
+        self.headphones_lbl.pack(side="right", padx=(16, 0))
+
+        btn_strip = tk.Frame(audio_card, bg=CARD)
+        btn_strip.pack(pady=(8, 0))
+        self._audio_btns: dict[str, tk.Button] = {}
+        short_labels = {
+            "none": "Silence",
+            "gamma40": "40 Hz Gamma",
+            "beta16": "16 Hz Beta",
+            "alpha10": "10 Hz Alpha",
+            "pink": "Pink Noise",
+            "rain": "Rain",
+            "wind": "Wind",
+        }
+        for key, _full, _hp in AUDIO_PRESETS:
+            b = tk.Button(
+                btn_strip,
+                text=short_labels.get(key, key),
+                command=lambda k=key: self._set_audio(k),
+                bg=INPUT,
+                fg=FG,
+                relief="flat",
+                padx=9,
+                pady=5,
+                font=("Segoe UI", 9),
+            )
+            b.pack(side="left", padx=3)
+            self._audio_btns[key] = b
+
+        # Intention & stake reminder
+        if self.if_then:
+            tk.Label(
+                center,
+                text=f"If distracted → {self.if_then}",
+                font=("Segoe UI", 11),
+                fg=MUTED,
+                bg=BG,
+                wraplength=620,
+            ).pack(pady=(6, 2))
+        if self.stake_note:
+            tk.Label(
+                center,
+                text=f"Stake: {self.stake_note}",
+                font=("Segoe UI", 10, "italic"),
+                fg=AMBER,
+                bg=BG,
+                wraplength=620,
+            ).pack(pady=(0, 4))
+
+        # Live gentle nudge banner (e.g. blocked keyword detected)
+        self.nudge_lbl = tk.Label(center, text="", font=("Segoe UI", 10, "bold"), fg=AMBER, bg=BG)
+        self.nudge_lbl.pack(pady=(6, 4))
+
+        # Action buttons row
+        actions = tk.Frame(center, bg=BG)
+        actions.pack(pady=(12, 0))
+
+        if self.mode == "flowtime":
+            tk.Button(
+                actions,
+                text="Take Consolidation Rest",
+                command=self._finish_flowtime,
+                bg=SAGE,
+                fg="#0E1014",
+                activebackground="#6FA088",
+                relief="flat",
+                padx=18,
+                pady=10,
+                font=("Segoe UI", 11, "bold"),
+            ).pack(side="left", padx=8)
+
+        tk.Button(
+            actions,
+            text="End early",
+            command=self._open_urge_gate,
+            bg=CARD,
+            fg=MUTED,
+            activebackground=INPUT,
+            activeforeground=FG,
+            relief="flat",
+            padx=16,
+            pady=10,
+            font=("Segoe UI", 10),
+        ).pack(side="left", padx=8)
+
+        # Bottom shortcut hint
+        tk.Label(
+            self.root,
+            text="Ctrl+J: Park a distracting thought  ·  Space: Peek time in Zen Mode  ·  Z: Toggle Zen",
+            font=("Segoe UI", 9),
+            fg=MUTED,
+            bg=BG,
+        ).pack(side="bottom", pady=16)
+
+        self.root.bind("<Control-j>", lambda _e: self._open_parking_lot())
+        self.root.bind("<Control-J>", lambda _e: self._open_parking_lot())
+        self.root.bind("<space>", self._on_space)
+        self.root.bind("z", self._on_z_key)
+        self.root.bind("Z", self._on_z_key)
+
+        self._refresh_audio_ui()
+
+    def _on_space(self, event) -> None:
+        if isinstance(event.widget, (tk.Entry, tk.Text)):
+            return
+        self._peek_timer()
+
+    def _on_z_key(self, event) -> None:
+        if isinstance(event.widget, (tk.Entry, tk.Text)):
+            return
+        self._toggle_zen()
+
+    def _peek_timer(self) -> None:
+        self._peek_until = time.time() + 3.0
+
+    def _toggle_zen(self) -> None:
+        self._zen_mode = not self._zen_mode
+        if self._zen_mode:
+            self.timer_lbl.pack_forget()
+            self.zen_canvas.pack()
+            self.zen_btn.config(text="Show Digits")
+        else:
+            self.zen_canvas.pack_forget()
+            self.timer_lbl.pack()
+            self.zen_btn.config(text="Zen Mode (Hide Digits)")
+
+    def _park_btn_text(self) -> str:
+        n = len(self.parking_lot)
+        return f"+ Park Thought ({n})" if n else "+ Park Thought (Ctrl+J)"
+
+    def _set_audio(self, preset: str) -> None:
+        self.audio_preset = preset
+        if preset == "none":
+            stop_sounds()
+        else:
+            threading.Thread(target=play_loop, args=(preset,), daemon=True).start()
+        self._refresh_audio_ui()
+
+    def _cycle_audio(self) -> None:
+        keys = [k for k, _, _ in AUDIO_PRESETS]
+        try:
+            idx = keys.index(self.audio_preset)
+        except ValueError:
+            idx = 0
+        nxt = keys[(idx + 1) % len(keys)]
+        self._set_audio(nxt)
+
+    def _audio_short_tag(self) -> str:
+        tags = {
+            "none": "Off",
+            "gamma40": "40Hz",
+            "beta16": "16Hz",
+            "alpha10": "10Hz",
+            "pink": "Pink",
+            "rain": "Rain",
+            "wind": "Wind",
+        }
+        return tags.get(self.audio_preset, "Off")
+
+    def _refresh_audio_ui(self) -> None:
+        for key, btn in self._audio_btns.items():
+            if key == self.audio_preset:
+                btn.config(bg=SAGE, fg="#0E1014")
+            else:
+                btn.config(bg=INPUT, fg=FG)
+        if is_binaural_preset(self.audio_preset):
+            self.headphones_lbl.config(text="Headphones required for binaural beats")
+        elif self.audio_preset == "pink":
+            self.headphones_lbl.config(text="Soft stereo 1/f noise")
+        else:
+            self.headphones_lbl.config(text="")
+        if self._pill_audio_btn is not None:
+            try:
+                if self._pill_audio_btn.winfo_exists():
+                    self._pill_audio_btn.config(text=f"♪ {self._audio_short_tag()}")
+            except Exception:
+                pass
+
+    def _show_nudge(self, msg: str) -> None:
+        now = time.time()
+        if now - self._last_nudge_at < 2.0:
+            return
+        self._last_nudge_at = now
+
+        def _apply() -> None:
+            try:
+                self.nudge_lbl.config(text=msg)
+                self.root.after(4500, lambda: self.nudge_lbl.config(text="") if self.nudge_lbl.winfo_exists() else None)
+            except Exception:
+                pass
+
+        try:
+            self.root.after(0, _apply)
+        except Exception:
+            pass
+
+    def _open_parking_lot(self) -> None:
+        if self._park_win is not None:
+            try:
+                if self._park_win.winfo_exists():
+                    self._park_win.lift()
+                    self._park_win.focus_force()
+                    return
+            except Exception:
+                pass
+
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.configure(bg=CARD)
+        win.attributes("-topmost", True)
+        w, h = 440, 118
+        sw = self.root.winfo_screenwidth()
+        sh = self.root.winfo_screenheight()
+        win.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 3}")
+        self._park_win = win
+
+        frame = tk.Frame(win, bg=CARD, padx=16, pady=12, highlightbackground=AMBER, highlightthickness=1)
+        frame.pack(fill="both", expand=True)
+
+        tk.Label(
+            frame,
+            text="Distraction Parking Lot — capture it, let it go until 00:00",
+            font=("Segoe UI", 9, "bold"),
+            fg=AMBER,
+            bg=CARD,
+        ).pack(anchor="w")
+
+        entry = tk.Entry(
+            frame,
+            bg=INPUT,
+            fg=FG,
+            insertbackground=FG,
+            relief="flat",
+            font=("Segoe UI", 11),
+        )
+        entry.pack(fill="x", pady=(8, 8), ipady=5)
+        entry.focus_force()
+
+        def close_win(_event=None) -> None:
+            self._park_win = None
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+        def save_item(_event=None) -> None:
+            val = entry.get().strip()
+            if val:
+                self.parking_lot.append(val)
+                save_parking_lot(self.parking_lot)
+                try:
+                    self.park_btn.config(text=self._park_btn_text())
+                except Exception:
+                    pass
+                self._show_nudge("Thought parked — back to your task.")
+            close_win()
+
+        row = tk.Frame(frame, bg=CARD)
+        row.pack(fill="x")
+        tk.Label(row, text="Enter to save · Esc to close", font=("Segoe UI", 8), fg=MUTED, bg=CARD).pack(side="left")
+        tk.Button(
+            row,
+            text="Park",
+            command=save_item,
+            bg=SAGE,
+            fg="#0E1014",
+            relief="flat",
+            padx=12,
+            pady=3,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side="right")
+
+        entry.bind("<Return>", save_item)
+        entry.bind("<Escape>", close_win)
+        win.bind("<Escape>", close_win)
+
+    def _enter_pill_mode(self) -> None:
+        if self._in_pill_mode:
+            return
+        self._in_pill_mode = True
+        self.root.withdraw()
+
+        pill = tk.Toplevel(self.root)
+        pill.overrideredirect(True)
+        pill.configure(bg=CARD)
+        pill.attributes("-topmost", True)
+        try:
+            pill.attributes("-alpha", 0.90)
+        except Exception:
+            pass
+        sw = self.root.winfo_screenwidth()
+        pill.geometry(f"305x44+{sw - 325}+20")
+        self._pill_win = pill
+
+        inner = tk.Frame(pill, bg=CARD, highlightbackground=SAGE, highlightthickness=1)
+        inner.pack(fill="both", expand=True)
+
+        dot = tk.Canvas(inner, width=14, height=14, bg=CARD, highlightthickness=0)
+        dot.pack(side="left", padx=(10, 4))
+        dot.create_oval(2, 2, 12, 12, fill=SAGE, outline="")
+        self._pill_dot = dot
+
+        tlbl = tk.Label(inner, text="00:00", font=("Consolas", 11, "bold"), fg=FG, bg=CARD)
+        tlbl.pack(side="left", padx=(2, 8))
+        self._pill_time_lbl = tlbl
+
+        abtn = tk.Button(
+            inner,
+            text=f"♪ {self._audio_short_tag()}",
+            command=self._cycle_audio,
+            bg=INPUT,
+            fg=FG,
+            relief="flat",
+            padx=7,
+            pady=3,
+            font=("Segoe UI", 8, "bold"),
+        )
+        abtn.pack(side="left", padx=3)
+        self._pill_audio_btn = abtn
+
+        tk.Button(
+            inner,
+            text="+ Park",
+            command=self._open_parking_lot,
+            bg=INPUT,
+            fg=AMBER,
+            relief="flat",
+            padx=7,
+            pady=3,
+            font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=3)
+
+        tk.Button(
+            inner,
+            text="⤢",
+            command=self._exit_pill_mode,
+            bg=SAGE,
+            fg="#0E1014",
+            relief="flat",
+            padx=8,
+            pady=3,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side="right", padx=(3, 6))
+
+        drag = {"x": 0, "y": 0}
+
+        def start_drag(e) -> None:
+            drag["x"] = e.x
+            drag["y"] = e.y
+
+        def do_drag(e) -> None:
+            x = pill.winfo_x() + (e.x - drag["x"])
+            y = pill.winfo_y() + (e.y - drag["y"])
+            pill.geometry(f"+{x}+{y}")
+
+        for w in (inner, dot, tlbl):
+            w.bind("<Button-1>", start_drag)
+            w.bind("<B1-Motion>", do_drag)
+
+    def _exit_pill_mode(self) -> None:
+        if not self._in_pill_mode:
+            return
+        self._in_pill_mode = False
+        if self._pill_win is not None:
+            try:
+                self._pill_win.destroy()
+            except Exception:
+                pass
+            self._pill_win = None
+        self._pill_time_lbl = None
+        self._pill_audio_btn = None
+        self.root.deiconify()
+        self.root.attributes("-fullscreen", True)
+        self.root.attributes("-topmost", True)
+        self.root.lift()
+        self.root.focus_force()
+
+    def _open_urge_gate(self) -> None:
+        """90-second calm urge-surfing gate + neutral relapse tagging (zero native popups)."""
+        if self._urge_open:
+            return
+        if self._in_pill_mode:
+            self._exit_pill_mode()
+        self._urge_open = True
+        self.urge_count += 1
+
+        frame = tk.Frame(self.root, bg=CARD, padx=36, pady=28, highlightbackground=AMBER, highlightthickness=1)
+        frame.place(relx=0.5, rely=0.5, anchor="center", width=560)
+        self._urge_frame = frame
+
+        tk.Label(
+            frame,
+            text="RIDE THE URGE — BREATHE FIRST",
+            font=("Segoe UI", 12, "bold"),
+            fg=AMBER,
+            bg=CARD,
+        ).pack()
+
+        tk.Label(
+            frame,
+            text="Most distraction urges peak and fade within 90 seconds. Stay with the breath before deciding.",
+            font=("Segoe UI", 10),
+            fg=MUTED,
+            bg=CARD,
+            wraplength=480,
+            justify="center",
+        ).pack(pady=(6, 10))
+
+        if self.if_then:
+            tk.Label(
+                frame,
+                text=f"Your plan: {self.if_then}",
+                font=("Segoe UI", 11, "bold"),
+                fg=FG,
+                bg=INPUT,
+                padx=12,
+                pady=8,
+                wraplength=460,
+            ).pack(fill="x", pady=(0, 6))
+
+        if self.stake_note:
+            tk.Label(
+                frame,
+                text=f"Stake: {self.stake_note}",
+                font=("Segoe UI", 10, "italic"),
+                fg=AMBER,
+                bg=CARD,
+                wraplength=460,
+            ).pack(pady=(0, 8))
+
+        bcan = tk.Canvas(frame, width=150, height=150, bg=CARD, highlightthickness=0)
+        bcan.pack(pady=6)
+        ring = bcan.create_oval(35, 35, 115, 115, outline=SAGE, width=3, fill=BG)
+        cd_txt = bcan.create_text(75, 75, text=f"{self.urge_gate_seconds}s", fill=FG, font=("Consolas", 18, "bold"))
+
+        unlock_area = tk.Frame(frame, bg=CARD)
+        gate_start = time.time()
+        gate_alive = [True]
+
+        def close_gate() -> None:
+            gate_alive[0] = False
+            self._urge_open = False
+            if self._urge_frame is not None:
+                try:
+                    self._urge_frame.destroy()
+                except Exception:
+                    pass
+                self._urge_frame = None
+            self._show_nudge("Urge surfed. Back to focus.")
+
+        tk.Button(
+            frame,
+            text="Urge passed — return to study",
+            command=close_gate,
+            bg=SAGE,
+            fg="#0E1014",
+            activebackground="#6FA088",
+            relief="flat",
+            padx=20,
+            pady=10,
+            font=("Segoe UI", 11, "bold"),
+        ).pack(pady=(10, 6))
+
+        selected_tag = tk.StringVar(value="Overwhelmed")
+        pw_entry_ref: list[tk.Entry] = []
+        err_lbl_ref: list[tk.Label] = []
+
+        def reveal_unlock_controls() -> None:
+            unlock_area.pack(fill="x", pady=(10, 0))
+            tk.Label(
+                unlock_area,
+                text="What pulled you away? (Logged neutrally — weekly minutes stay intact)",
+                font=("Segoe UI", 9),
+                fg=MUTED,
+                bg=CARD,
+            ).pack(anchor="w", pady=(0, 6))
+
+            tag_row = tk.Frame(unlock_area, bg=CARD)
+            tag_row.pack(fill="x", pady=(0, 8))
+            tag_btns: dict[str, tk.Button] = {}
+
+            def pick_tag(t: str) -> None:
+                selected_tag.set(t)
+                for k, b in tag_btns.items():
+                    b.config(bg=AMBER if k == t else INPUT, fg="#0E1014" if k == t else FG)
+
+            for tag in ("Stuck", "Overwhelmed", "Tired", "Urgent"):
+                tb = tk.Button(
+                    tag_row,
+                    text=tag,
+                    command=lambda t=tag: pick_tag(t),
+                    bg=AMBER if tag == "Overwhelmed" else INPUT,
+                    fg="#0E1014" if tag == "Overwhelmed" else FG,
+                    relief="flat",
+                    padx=10,
+                    pady=5,
+                    font=("Segoe UI", 9, "bold"),
+                )
+                tb.pack(side="left", padx=3)
+                tag_btns[tag] = tb
+
+            if self.pw_hash:
+                pw_row = tk.Frame(unlock_area, bg=CARD)
+                pw_row.pack(fill="x", pady=(4, 4))
+                tk.Label(pw_row, text="Emergency password:", font=("Segoe UI", 9), fg=MUTED, bg=CARD).pack(side="left")
+                pe = tk.Entry(
+                    pw_row,
+                    show="*",
+                    bg=INPUT,
+                    fg=FG,
+                    insertbackground=FG,
+                    relief="flat",
+                    width=22,
+                )
+                pe.pack(side="left", padx=8, ipady=4)
+                pe.focus_set()
+                pw_entry_ref.append(pe)
+
+            el = tk.Label(unlock_area, text="", font=("Segoe UI", 9), fg=DANGER, bg=CARD)
+            el.pack(anchor="w")
+            err_lbl_ref.append(el)
+
+            def confirm_end() -> None:
+                if self.pw_hash:
+                    entered = pw_entry_ref[0].get() if pw_entry_ref else ""
+                    if hash_pw(entered) != self.pw_hash:
+                        err_lbl_ref[0].config(text="Incorrect password.")
+                        return
+                gate_alive[0] = False
+                self._urge_open = False
+                self._finish(held=False, reason_tag=selected_tag.get())
+
+            tk.Button(
+                unlock_area,
+                text="End session now (keep logged minutes)",
+                command=confirm_end,
+                bg=DANGER,
+                fg="#0E1014",
+                relief="flat",
+                padx=14,
+                pady=8,
+                font=("Segoe UI", 10, "bold"),
+            ).pack(pady=(6, 0))
+
+        revealed = [False]
+
+        def animate_gate() -> None:
+            if not gate_alive[0] or self._finished:
+                return
+            try:
+                if not bcan.winfo_exists():
+                    return
+            except Exception:
+                return
+            elapsed = time.time() - gate_start
+            left = max(0, int(math.ceil(self.urge_gate_seconds - elapsed)))
+            # Smooth 10-second breathing pulse
+            phase = (elapsed % 10.0) / 10.0
+            frac = 0.5 - 0.5 * math.cos(2.0 * math.pi * phase)
+            r = 38 + int(22 * frac)
+            bcan.coords(ring, 75 - r, 75 - r, 75 + r, 75 + r)
+            if left > 0:
+                bcan.itemconfig(cd_txt, text=f"{left}s")
+            else:
+                bcan.itemconfig(cd_txt, text="Ready", fill=AMBER)
+                if not revealed[0]:
+                    revealed[0] = True
+                    reveal_unlock_controls()
+            self.root.after(80, animate_gate)
+
+        animate_gate()
+
+    def _open_warmup_prompt(self) -> None:
+        if self._warmup_prompt_open:
+            return
+        if self._in_pill_mode:
+            self._exit_pill_mode()
+        self._warmup_prompt_open = True
+        play_once("bowl")
+
+        frame = tk.Frame(self.root, bg=CARD, padx=36, pady=28, highlightbackground=SAGE, highlightthickness=1)
+        frame.place(relx=0.5, rely=0.5, anchor="center", width=540)
+        self._warmup_frame = frame
+
+        tk.Label(
+            frame,
+            text="5-MINUTE WARMUP COMPLETE",
+            font=("Segoe UI", 12, "bold"),
+            fg=SAGE,
+            bg=CARD,
+        ).pack()
+        tk.Label(
+            frame,
+            text="Momentum built — want to keep riding this wave?",
+            font=("Segoe UI", 16, "bold"),
+            fg=FG,
+            bg=CARD,
+            wraplength=460,
+            justify="center",
+        ).pack(pady=(8, 16))
+
+        def extend_minutes(extra_min: int) -> None:
+            self._warmup_prompt_open = False
+            self.is_warmup = False
+            self.end_unix = time.time() + extra_min * 60
+            self.total = max(1.0, self.end_unix - self.start_unix)
+            self.mode_badge.config(text="● DEEP FOCUS")
+            if self.on_extend:
+                try:
+                    self.on_extend(self.end_unix, "countdown")
+                except Exception:
+                    pass
+            frame.destroy()
+            self._warmup_frame = None
+            self.root.after(500, self._tick)
+
+        def switch_flowtime() -> None:
+            self._warmup_prompt_open = False
+            self.is_warmup = False
+            self.mode = "flowtime"
+            self.end_unix = time.time() + 12 * 3600
+            self.mode_badge.config(text="● FLOWTIME")
+            if self.on_extend:
+                try:
+                    self.on_extend(self.end_unix, "flowtime")
+                except Exception:
+                    pass
+            frame.destroy()
+            self._warmup_frame = None
+            # Add Take Consolidation Rest button dynamically
+            tk.Button(
+                self.root,
+                text="Take Consolidation Rest",
+                command=self._finish_flowtime,
+                bg=SAGE,
+                fg="#0E1014",
+                relief="flat",
+                padx=18,
+                pady=10,
+                font=("Segoe UI", 11, "bold"),
+            ).place(relx=0.5, rely=0.84, anchor="center")
+            self.root.after(500, self._tick)
+
+        def finish_now() -> None:
+            self._warmup_prompt_open = False
+            frame.destroy()
+            self._warmup_frame = None
+            self._finish(held=True)
+
+        row = tk.Frame(frame, bg=CARD)
+        row.pack(pady=6)
+        tk.Button(
+            row, text="+45 min", command=lambda: extend_minutes(45),
+            bg=SAGE, fg="#0E1014", relief="flat", padx=16, pady=10, font=("Segoe UI", 11, "bold"),
+        ).pack(side="left", padx=6)
+        tk.Button(
+            row, text="+90 min", command=lambda: extend_minutes(90),
+            bg=AMBER, fg="#0E1014", relief="flat", padx=16, pady=10, font=("Segoe UI", 11, "bold"),
+        ).pack(side="left", padx=6)
+        tk.Button(
+            row, text="Flowtime", command=switch_flowtime,
+            bg=INPUT, fg=FG, relief="flat", padx=16, pady=10, font=("Segoe UI", 11, "bold"),
+        ).pack(side="left", padx=6)
+
+        tk.Button(
+            frame, text="Finish here (5m win)", command=finish_now,
+            bg=CARD, fg=MUTED, relief="flat", padx=12, pady=6, font=("Segoe UI", 9),
+        ).pack(pady=(12, 0))
+
+    def _finish_flowtime(self) -> None:
+        elapsed_min = max(1, int((time.time() - self.start_unix) // 60))
+        if elapsed_min < 25:
+            rest_min = 5
+        elif elapsed_min < 50:
+            rest_min = 8
+        elif elapsed_min < 75:
+            rest_min = 12
+        else:
+            rest_min = 15
+        self._finish(held=True, computed_break_minutes=rest_min)
+
+    def _block_keys(self) -> None:
+        for seq in ("<Alt-F4>", "<Control-Escape>", "<Escape>"):
+            self.root.bind_all(seq, lambda _e: "break")
+        if HAS_KEYBOARD and not self.allowed_apps:
+            for c in (
+                "alt+tab", "alt+shift+tab", "ctrl+esc", "windows", "windows+d",
+                "windows+r", "windows+e", "windows+tab", "alt+f4", "ctrl+shift+esc",
+            ):
+                try:
+                    keyboard.add_hotkey(c, lambda: None, suppress=True)
+                except Exception:
+                    pass
+
+    def _unblock_keys(self) -> None:
+        if HAS_KEYBOARD:
+            try:
+                keyboard.unhook_all_hotkeys()
+            except Exception:
+                pass
+
+    def _remaining(self) -> float:
+        return max(0.0, self.end_unix - time.time())
+
+    def _elapsed(self) -> float:
+        return max(0.0, time.time() - self.start_unix)
+
+    @staticmethod
+    def _fmt(secs: float) -> str:
+        s = int(secs)
+        h, s = divmod(s, 3600)
+        m, s = divmod(s, 60)
+        return f"{h:02d}:{m:02d}:{s:02d}"
+
+    @staticmethod
+    def _fmt_short(secs: float) -> str:
+        s = int(secs)
+        h, s = divmod(s, 3600)
+        m, s = divmod(s, 60)
+        return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+    def _watch_loop(self) -> None:
+        """Background watcher: exact .exe blocking + custom keyword window-title blocking."""
+        while not self._stop_evt.wait(1.8):
+            if self._finished:
+                break
+
+            # 1) Kill explicitly blocked apps (exact .exe match)
+            if HAS_PSUTIL and self.blocked_apps:
+                for p in psutil.process_iter(["pid", "name"]):
+                    try:
+                        pid = p.info.get("pid")
+                        name = p.info.get("name") or ""
+                        if not pid or pid == self._own_pid:
+                            continue
+                        norm = self._normalize(name)
+                        if norm in self.blocked_apps and norm not in ESSENTIAL_PROCS:
+                            p.terminate()
+                    except Exception:
+                        pass
+
+            # 2) Foreground window inspection: custom blocked keywords & allowed-apps guard
+            hwnd, pid, title = _get_foreground_info()
+            if not hwnd or pid == self._own_pid:
+                continue
+
+            if self.blocked_keywords and title:
+                tl = title.lower()
+                for kw in self.blocked_keywords:
+                    if kw and kw in tl:
+                        _minimize_hwnd(hwnd)
+                        self.urge_count += 1
+                        self._show_nudge(f"Blocked keyword detected ('{kw}') — returning to focus.")
+                        break
+
+            if self._in_pill_mode and self.allowed_apps and HAS_PSUTIL and pid:
+                try:
+                    pname = psutil.Process(pid).name()
+                    if not self._is_allowed_proc(pname):
+                        _minimize_hwnd(hwnd)
+                        self._show_nudge(f"App not on allow list: {pname}")
+                except Exception:
+                    pass
+
+    def _tick(self) -> None:
+        if self._finished or self._warmup_prompt_open:
+            return
+        self._tick_n += 1
+
+        if self.mode == "flowtime":
+            elapsed = self._elapsed()
+            disp = self._fmt(elapsed)
+            short_disp = self._fmt_short(elapsed)
+            done = min(1.0, (elapsed % 3600.0) / 3600.0)
+            self.progress_lbl.config(text=f"Flowing · {int(elapsed // 60)} min studied so far")
+        else:
+            left = self._remaining()
+            if left <= 0:
+                if self.is_warmup:
+                    self._open_warmup_prompt()
+                    return
+                self._finish(held=True)
+                return
+            disp = self._fmt(left)
+            short_disp = self._fmt_short(left)
+            done = min(1.0, max(0.0, 1.0 - left / self.total))
+            if self._tick_n % 2 == 0:
+                self.progress_lbl.config(text=f"{int(done * 100)}% complete")
+
+        self.timer_lbl.config(text=disp)
+        self.bar.coords(self.bar_fg, 0, 0, int(420 * done), 8)
+
+        if self._zen_mode:
+            extent = -max(4.0, 359.0 * done)
+            self.zen_canvas.itemconfig(self.zen_arc, extent=extent)
+            phase = (time.time() % 8.0) / 8.0
+            frac = 0.5 - 0.5 * math.cos(2.0 * math.pi * phase)
+            r = 22 + int(10 * frac)
+            self.zen_canvas.coords(self.zen_dot, 110 - r, 110 - r, 110 + r, 110 + r)
+            if time.time() < self._peek_until:
+                self.zen_canvas.itemconfig(self.zen_txt, text=short_disp, fill=FG)
+            else:
+                self.zen_canvas.itemconfig(self.zen_txt, text="Zen", fill=MUTED)
+
+        if self._in_pill_mode and self._pill_time_lbl is not None:
+            try:
+                if self._pill_time_lbl.winfo_exists():
+                    self._pill_time_lbl.config(text="Zen" if self._zen_mode else short_disp)
+            except Exception:
+                pass
+
+        if not self._in_pill_mode and self._tick_n % 6 == 0:
+            try:
+                self.root.attributes("-topmost", True)
+            except Exception:
+                pass
+
+        self.root.after(500, self._tick)
+
+    def _finish(
+        self,
+        *,
+        held: bool,
+        reason_tag: str = "",
+        computed_break_minutes: int | None = None,
+    ) -> None:
+        if self._finished:
+            return
+        self._finished = True
+        self._stop_evt.set()
+        stop_sounds()
+        self._unblock_keys()
+
+        elapsed_mins = max(1, int(round(self._elapsed() / 60.0)))
+        result = {
+            "block_name": self.block_name,
+            "minutes": elapsed_mins,
+            "urge_count": self.urge_count,
+            "held": held,
+            "reason_tag": reason_tag,
+            "parking_lot": list(self.parking_lot),
+            "computed_break_minutes": computed_break_minutes,
+        }
+
+        for w in (self._pill_win, self._park_win):
+            if w is not None:
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+        self.on_unlock(result)
+
+    def run(self) -> None:
+        if self.audio_preset and self.audio_preset != "none":
+            threading.Thread(target=play_loop, args=(self.audio_preset,), daemon=True).start()
+        threading.Thread(target=self._watch_loop, daemon=True).start()
+        self._tick()
+        self.root.mainloop()
