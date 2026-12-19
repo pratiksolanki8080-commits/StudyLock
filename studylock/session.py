@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 APP_NAME = "StudyLock"
@@ -64,11 +63,11 @@ def remove_startup() -> None:
         pass
 
 
-def apply_hosts_block(blocked_domains: list[str]) -> tuple[bool, str]:
-    """
-    Redirect blocked domains to 127.0.0.1 inside a marked hosts section.
-    Requires admin. Returns (ok, message).
-    """
+def apply_hosts_block(
+    blocked_domains: list[str],
+    extra_raw_lines: list[str] | None = None,
+) -> tuple[bool, str]:
+    """Redirect blocked domains to 127.0.0.1. Requires admin."""
     try:
         original = HOSTS_PATH.read_text(encoding="utf-8", errors="ignore")
     except PermissionError:
@@ -80,9 +79,7 @@ def apply_hosts_block(blocked_domains: list[str]) -> tuple[bool, str]:
     if not HOSTS_BACKUP.exists():
         HOSTS_BACKUP.write_text(original, encoding="utf-8")
 
-    # Strip previous StudyLock block
     cleaned = _strip_studylock_block(original)
-
     lines = [HOSTS_MARKER_BEGIN, "# Managed by StudyLock — do not edit by hand"]
     seen: set[str] = set()
     for d in blocked_domains:
@@ -93,9 +90,10 @@ def apply_hosts_block(blocked_domains: list[str]) -> tuple[bool, str]:
         lines.append(f"127.0.0.1 {d}")
         if not d.startswith("www."):
             lines.append(f"127.0.0.1 www.{d}")
+    if extra_raw_lines:
+        lines.extend(extra_raw_lines)
     lines.append(HOSTS_MARKER_END)
     block = "\n".join(lines) + "\n"
-
     new_content = cleaned.rstrip() + "\n\n" + block
     try:
         HOSTS_PATH.write_text(new_content, encoding="utf-8")
@@ -104,14 +102,12 @@ def apply_hosts_block(blocked_domains: list[str]) -> tuple[bool, str]:
     except Exception as e:
         return False, f"Could not write hosts: {e}"
 
-    # Flush DNS cache best-effort
     try:
         import subprocess
 
         subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False)
     except Exception:
         pass
-
     return True, "Website blocks applied."
 
 
