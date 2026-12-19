@@ -2,88 +2,77 @@
 
 # StudyLock
 
-**Study session lock for Windows**
+**Cold Turkey-style study lock for Windows**
 
-Pick a duration · allow only the apps and sites you need · black screen + white timer  
-Everything else stays out of the way until time is up.
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Windows](https://img.shields.io/badge/Windows-10%2F11-blue.svg)]()
+Allowlisted websites · allow / block apps · Family DNS · Safe Search  
+Black screen · white timer · survives restart
 
 </div>
 
 ---
 
-### What you get
+### What’s new (harder focus)
 
-1. **Simple setup** — choose 1h / 3h / 6h / 1 day or custom minutes  
-2. **Allowed apps** — list the programs you need (e.g. Notion, VS Code, calculator)  
-3. **Allowed websites** — only those domains work in Chrome / Edge / Brave / Firefox  
-4. **Ban adult content** — one toggle adds a large adult-domain blocklist  
-5. **Black minimalist lock** — full-screen black background, large **white** countdown  
-6. **Survives restart** — end time is saved; after reboot the lock returns for the remaining time  
-7. **Optional emergency password** — set at start, or timer-only unlock
+| Feature | How |
+|---------|-----|
+| **Non-selected sites blocked** | Local **allowlist proxy** — browsers only reach domains you listed |
+| **Adult ban (hard)** | Hosts blocklist + **CleanBrowsing Family DNS** + **Safe Search** hosts |
+| **Apps like Cold Turkey** | Allowed list kept; **Always block** list + non-allowed apps terminated |
+| **UI** | Dark, simple setup (duration chips, two app columns, protection toggles) |
+| **Restart** | Session file + Startup resume until timer ends |
 
 ---
 
-### How to run (your laptop)
-
-**Requirements:** Windows 10/11, Python 3.10+
+### Run on your laptop
 
 ```bash
 git clone https://github.com/pratiksolanki8080-commits/StudyLock
 cd StudyLock
 pip install -r requirements.txt
+```
+
+**Right-click PowerShell → Run as administrator**, then:
+
+```bash
 python studylock.py
 ```
 
-1. Pick duration  
-2. Add allowed app names (process names like `Code.exe`, `Notion.exe`)  
-3. Add allowed websites (e.g. `wikipedia.org`, `github.com`)  
-4. Optionally turn **Ban adult content** ON  
-5. Optionally set emergency password  
-6. Click **Start study session**
+1. Pick duration (1h / 3h / 6h / 12h / 1 day or custom)  
+2. List **allowed websites** (only these work through the proxy)  
+3. **Allowed apps** vs **Always block** apps  
+4. Keep toggles on: adult ban, Family DNS, Safe Search, allowlist proxy  
+5. Optional emergency password → **Start study block**
 
-Website blocking uses the Windows **hosts** file and needs **Run as administrator** once when you start a session that blocks sites.
+Black fullscreen + large white countdown. Non-allowed apps get closed. Sites not on your list get **403 / fail to connect**.
+
+---
+
+### Layers of blocking
+
+1. **Allowlist proxy** (127.0.0.1) — primary “only these sites” control  
+2. **Hosts** — adult list + major distractors + Safe Search redirects  
+3. **Family DNS** — CleanBrowsing Family on network adapters  
+4. **Process watcher** — terminates blocked / non-allowed apps  
+5. **Overlay + hotkey suppress** — focus UI
 
 ---
 
 ### Honest limits
 
-No normal desktop app can promise *zero* bypass on Windows:
+Safe Mode, another admin user, or manually undoing proxy/DNS/hosts can still bypass.  
+Some apps ignore system proxy (rare). Family DNS needs admin.
 
-- Safe Mode / recovery can remove the session or hosts rules  
-- Another admin account can undo changes  
-- Kernel-level or MDM lock-down is a different product class
-
-StudyLock is built to stop **casual** escape (other apps, random sites, “just restart and it’s gone”).  
-It is a **strong self-focus tool**, not parental-control firmware.
+This is a **strong self-control tool**, not enterprise MDM.
 
 ---
 
-### How blocking works
+### Stuck?
 
-| Layer | Method |
-|-------|--------|
-| UI | Full-screen black overlay + white timer, topmost |
-| Shortcuts | Best-effort block of Alt+Tab, Win keys, etc. |
-| Apps | Watches processes; non-allowed apps are minimized when possible |
-| Websites | Allowed domains stay reachable; others redirected via hosts (admin) |
-| Adult | Extra blocklist merged when toggle is on |
-| Reboot | `%LOCALAPPDATA%\\StudyLock\\session.json` + Startup resume |
+Safe Mode → delete `%LOCALAPPDATA%\StudyLock`  
+Reset DNS: `netsh interface ip set dns name="Wi-Fi" dhcp`  
+Turn off proxy: Settings → Network → Proxy → off  
+Remove StudyLock block from `C:\Windows\System32\drivers\etc\hosts`
 
 ---
 
-### Built by
-
-**Pratik Solanki** · Focus tools · Agent infrastructure · Open to internships
-
-Related: [HardLock](https://github.com/pratiksolanki8080-commits/HardLock)
-
----
-
-<div align="center">
-
-**Choose the work. Lock the rest. Finish the block.**
-
-</div>
+**Pratik Solanki** · Focus tools · Open to internships
