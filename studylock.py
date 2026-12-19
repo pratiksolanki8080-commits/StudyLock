@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import messagebox
 
 from studylock.adult_blocklist import ADULT_DOMAINS
+from studylock.guard import SessionGuard
 from studylock.network import (
     DEFAULT_VPN_PROCESSES,
     SAFESEARCH_HOST_LINES,
@@ -30,18 +31,24 @@ from studylock.session import (
 )
 
 _PROXY: AllowlistProxy | None = None
+_GUARD: SessionGuard | None = None
 
 
 def unlock_cleanup() -> None:
     """Return machine networking to normal and clear session."""
-    global _PROXY
+    global _PROXY, _GUARD
+    if _GUARD:
+        try:
+            _GUARD.stop()
+        except Exception:
+            pass
+        _GUARD = None
     if _PROXY:
         try:
             _PROXY.stop()
         except Exception:
             pass
         _PROXY = None
-    # Proxy snapshot restore + DNS DHCP + flush
     try:
         restore_all_network()
     except Exception:
@@ -52,7 +59,7 @@ def unlock_cleanup() -> None:
 
 
 def start_lock_session(session: dict) -> None:
-    global _PROXY
+    global _PROXY, _GUARD
     end_unix = float(session["end_unix"])
     if end_unix <= time.time():
         unlock_cleanup()
@@ -78,6 +85,15 @@ def start_lock_session(session: dict) -> None:
         ok, _msg = _PROXY.start()
         if not ok:
             _PROXY = None
+
+    # Keep beating Wi-Fi switches / proxy toggles / hosts edits
+    _GUARD = SessionGuard(
+        blocked_domains=blocked,
+        extra_hosts_lines=extra_hosts,
+        use_family_dns=use_family_dns,
+        use_proxy=bool(use_proxy and _PROXY is not None),
+    )
+    _GUARD.start()
 
     def on_unlock() -> None:
         unlock_cleanup()
@@ -195,7 +211,8 @@ class SetupUI:
         tk.Label(
             self.root,
             text="Run as Administrator for DNS + hosts.\n"
-                 "On unlock: proxy restored, DNS → DHCP, hosts cleaned, cache flushed.",
+                 "Guard re-applies DNS/proxy/hosts every few seconds (Wi-Fi safe).\n"
+                 "On unlock: full restore to normal.",
             font=("Segoe UI", 9), fg=self.MUTED, bg=self.BG, justify="center",
         ).pack(pady=(0, 14))
 
