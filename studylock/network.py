@@ -12,12 +12,11 @@ from urllib.parse import urlparse
 
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "StudyLock"
 DNS_BACKUP = STATE_DIR / "dns_backup.json"
+PROXY_BACKUP = STATE_DIR / "proxy_backup.json"
 PROXY_PORT = 17890
 
-# CleanBrowsing Family Filter (blocks adult + mixed content categories)
 FAMILY_DNS = ("185.228.168.168", "185.228.169.168")
 
-# Force SafeSearch / restricted modes via hosts-style names (used inside hosts block)
 SAFESEARCH_HOST_LINES = [
     "216.239.38.120 forcesafesearch.google.com",
     "216.239.38.120 www.google.com",
@@ -25,6 +24,51 @@ SAFESEARCH_HOST_LINES = [
     "204.79.197.220 www.bing.com",
     "204.79.197.220 bing.com",
     "52.250.42.109 safe.duckduckgo.com",
+]
+
+# Common VPN / tunnel clients — blocked by process killer during session
+DEFAULT_VPN_PROCESSES = [
+    "nordvpn.exe",
+    "nordvpn-service.exe",
+    "expressvpn.exe",
+    "expressvpn.systemservice.exe",
+    "surfshark.exe",
+    "protonvpn.exe",
+    "protonvpn.service.exe",
+    "mullvad.exe",
+    "mullvad-daemon.exe",
+    "mullvad-gui.exe",
+    "openvpn.exe",
+    "openvpn-gui.exe",
+    "ovpnhelper_service.exe",
+    "wireguard.exe",
+    "tunnelblick.exe",
+    "windscribe.exe",
+    "windscribe.exe",
+    "cyberghost.exe",
+    "pia-client.exe",
+    "privateinternetaccess.exe",
+    "hotspotshield.exe",
+    "ipvanish.exe",
+    "tunnelbear.exe",
+    "psiphon3.exe",
+    "psiphon.exe",
+    "outline.exe",
+    "v2ray.exe",
+    "xray.exe",
+    "clash.exe",
+    "clash-windows.exe",
+    "clashverity.exe",
+    "ssr-windows.exe",
+    "shadowsocks.exe",
+    "warp-svc.exe",
+    "cloudflare-warp.exe",
+    "warp.exe",
+    "tailscale.exe",
+    "tailscaled.exe",
+    "zerotier-one_x64.exe",
+    "hamachi-2-ui.exe",
+    "h2service.exe",
 ]
 
 
@@ -36,67 +80,60 @@ def _run(cmd: list[str]) -> tuple[int, str]:
         return 1, str(e)
 
 
-def apply_family_dns() -> tuple[bool, str]:
-    """Point active adapters at Family DNS. Requires admin."""
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    # Best-effort backup note
-    DNS_BACKUP.write_text(
-        json.dumps({"family_dns": list(FAMILY_DNS), "note": "restore via DHCP on unlock"}),
-        encoding="utf-8",
-    )
-    # Set on all interfaces that look connected (netsh)
+def _interface_names() -> list[str]:
     code, out = _run(["netsh", "interface", "show", "interface"])
-    if code != 0:
-        return False, "Could not list network interfaces (need admin)."
-
     names: list[str] = []
-    for line in out.splitlines():
-        # Connected / Disconnected  Dedicated  ... Name
-        parts = line.split()
-        if len(parts) >= 4 and parts[0] in ("Enabled", "Disabled"):
-            # last token(s) are interface name — netsh columns vary; take from index 3
-            name = " ".join(parts[3:])
-            if name and name.lower() not in ("interface name", "name"):
-                names.append(name)
-
+    if code == 0:
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 4 and parts[0] in ("Enabled", "Disabled"):
+                name = " ".join(parts[3:])
+                if name and name.lower() not in ("interface name", "name"):
+                    names.append(name)
     if not names:
-        # Fallback common names
         names = ["Wi-Fi", "Ethernet", "Wi-Fi 2", "Local Area Connection"]
+    return names
 
-    ok_any = False
-    for name in names:
-        c1, _ = _run(
-            ["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", FAMILY_DNS[0], "primary"]
+
+def snapshot_proxy() -> None:
+    """Save current user proxy settings before we change them."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    data = {"ProxyEnable": 0, "ProxyServer": "", "ProxyOverride": ""}
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            0,
+            winreg.KEY_READ,
         )
-        c2, _ = _run(
-            ["netsh", "interface", "ip", "add", "dns", f"name={name}", FAMILY_DNS[1], "index=2"]
-        )
-        if c1 == 0:
-            ok_any = True
-
-    _run(["ipconfig", "/flushdns"])
-    if ok_any:
-        return True, "Family DNS applied (CleanBrowsing Family)."
-    return False, "Family DNS failed — run as Administrator."
-
-
-def restore_dns_dhcp() -> None:
-    """Reset adapters to DHCP DNS (best effort)."""
-    code, out = _run(["netsh", "interface", "show", "interface"])
-    names: list[str] = []
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) >= 4 and parts[0] in ("Enabled", "Disabled"):
-            names.append(" ".join(parts[3:]))
-    if not names:
-        names = ["Wi-Fi", "Ethernet"]
-    for name in names:
-        _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "dhcp"])
-    _run(["ipconfig", "/flushdns"])
+        try:
+            data["ProxyEnable"] = int(winreg.QueryValueEx(key, "ProxyEnable")[0])
+        except Exception:
+            pass
+        try:
+            data["ProxyServer"] = str(winreg.QueryValueEx(key, "ProxyServer")[0])
+        except Exception:
+            pass
+        try:
+            data["ProxyOverride"] = str(winreg.QueryValueEx(key, "ProxyOverride")[0])
+        except Exception:
+            pass
+        winreg.CloseKey(key)
+    except Exception:
+        pass
+    PROXY_BACKUP.write_text(json.dumps(data), encoding="utf-8")
 
 
-def set_system_proxy(enable: bool, host: str = "127.0.0.1", port: int = PROXY_PORT) -> tuple[bool, str]:
-    """Enable/disable WinINET proxy for current user."""
+def restore_proxy_from_snapshot() -> None:
+    """Restore exact proxy registry values from snapshot, or disable if none."""
+    data = {"ProxyEnable": 0, "ProxyServer": "", "ProxyOverride": ""}
+    if PROXY_BACKUP.exists():
+        try:
+            data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
+        except Exception:
+            pass
     try:
         import winreg
 
@@ -106,10 +143,86 @@ def set_system_proxy(enable: bool, host: str = "127.0.0.1", port: int = PROXY_PO
             0,
             winreg.KEY_SET_VALUE,
         )
+        winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, int(data.get("ProxyEnable", 0)))
+        winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, str(data.get("ProxyServer", "")))
+        winreg.SetValueEx(key, "ProxyOverride", 0, winreg.REG_SZ, str(data.get("ProxyOverride", "")))
+        winreg.CloseKey(key)
+    except Exception:
+        set_system_proxy(False)
+    try:
+        if PROXY_BACKUP.exists():
+            PROXY_BACKUP.unlink()
+    except Exception:
+        pass
+
+
+def apply_family_dns() -> tuple[bool, str]:
+    """Snapshot that we switched to family DNS, then apply on all adapters."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    names = _interface_names()
+    DNS_BACKUP.write_text(
+        json.dumps(
+            {
+                "mode": "dhcp_restore",
+                "interfaces": names,
+                "family_dns": list(FAMILY_DNS),
+            }
+        ),
+        encoding="utf-8",
+    )
+    ok_any = False
+    for name in names:
+        c1, _ = _run(
+            ["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", FAMILY_DNS[0], "primary"]
+        )
+        _run(["netsh", "interface", "ip", "add", "dns", f"name={name}", FAMILY_DNS[1], "index=2"])
+        if c1 == 0:
+            ok_any = True
+    _run(["ipconfig", "/flushdns"])
+    if ok_any:
+        return True, "Family DNS applied (CleanBrowsing Family)."
+    return False, "Family DNS failed — run as Administrator."
+
+
+def restore_dns_to_normal() -> None:
+    """
+    Put DNS back to automatic (DHCP) on every interface we know about.
+    This is the standard 'absolute normal' for home Wi-Fi / router DNS.
+    """
+    names = _interface_names()
+    if DNS_BACKUP.exists():
+        try:
+            data = json.loads(DNS_BACKUP.read_text(encoding="utf-8"))
+            for n in data.get("interfaces") or []:
+                if n not in names:
+                    names.append(n)
+        except Exception:
+            pass
+    for name in names:
+        _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "dhcp"])
+    _run(["ipconfig", "/flushdns"])
+    try:
+        if DNS_BACKUP.exists():
+            DNS_BACKUP.unlink()
+    except Exception:
+        pass
+
+
+def set_system_proxy(enable: bool, host: str = "127.0.0.1", port: int = PROXY_PORT) -> tuple[bool, str]:
+    try:
+        import winreg
+
+        if enable:
+            snapshot_proxy()
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            0,
+            winreg.KEY_SET_VALUE,
+        )
         if enable:
             winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, 1)
             winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, f"{host}:{port}")
-            # Bypass local
             winreg.SetValueEx(key, "ProxyOverride", 0, winreg.REG_SZ, "localhost;127.0.0.1;<local>")
         else:
             winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, 0)
@@ -117,6 +230,19 @@ def set_system_proxy(enable: bool, host: str = "127.0.0.1", port: int = PROXY_PO
         return True, "Proxy updated."
     except Exception as e:
         return False, f"Proxy registry failed: {e}"
+
+
+def restore_all_network() -> None:
+    """
+    Full cleanup when a study session ends:
+    1) stop forcing our proxy (restore previous user proxy)
+    2) DNS back to DHCP on all adapters
+    3) flush DNS cache
+    Hosts file is restored separately in session.remove_hosts_block().
+    """
+    restore_proxy_from_snapshot()
+    restore_dns_to_normal()
+    _run(["ipconfig", "/flushdns"])
 
 
 class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
@@ -133,7 +259,6 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                 return
             method, target = parts[0].upper(), parts[1]
 
-            # Read and discard remaining headers
             while True:
                 h = self.rfile.readline(65537)
                 if not h or h in (b"\r\n", b"\n"):
@@ -151,17 +276,16 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                 port = parsed.port or (443 if parsed.scheme == "https" else 80)
 
             if not self._is_allowed(host):
-                body = b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nBlocked by StudyLock — site not on your allow list.\r\n"
-                self.wfile.write(body)
+                self.wfile.write(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n"
+                    b"Blocked by StudyLock — site not on your allow list.\r\n"
+                )
                 return
 
             if method == "CONNECT":
                 self._tunnel(host, port)
             else:
-                # Absolute-form HTTP — rare with modern browsers using CONNECT for HTTPS
-                self.wfile.write(
-                    b"HTTP/1.1 501 Not Implemented\r\nConnection: close\r\n\r\n"
-                )
+                self.wfile.write(b"HTTP/1.1 501 Not Implemented\r\nConnection: close\r\n\r\n")
         except Exception:
             return
 
@@ -218,7 +342,6 @@ class AllowlistProxy:
     def __init__(self, allowed_domains: list[str], port: int = PROXY_PORT):
         self.port = port
         self.allowed = {d.lower().strip() for d in allowed_domains if d.strip()}
-        # Always allow basic infrastructure hosts browsers need lightly
         self.allowed |= {
             "googleapis.com",
             "gstatic.com",
@@ -236,11 +359,7 @@ class AllowlistProxy:
 
     def start(self) -> tuple[bool, str]:
         try:
-            handler = type(
-                "Handler",
-                (_AllowlistProxyHandler,),
-                {"allowed": self.allowed},
-            )
+            handler = type("Handler", (_AllowlistProxyHandler,), {"allowed": self.allowed})
             self._server = socketserver.ThreadingTCPServer(("127.0.0.1", self.port), handler)
             self._server.daemon_threads = True
             self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -254,7 +373,8 @@ class AllowlistProxy:
             return False, f"Proxy start failed: {e}"
 
     def stop(self) -> None:
-        set_system_proxy(False)
+        # Prefer full snapshot restore over blind disable
+        restore_proxy_from_snapshot()
         if self._server:
             try:
                 self._server.shutdown()
