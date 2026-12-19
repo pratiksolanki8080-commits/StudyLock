@@ -12,10 +12,11 @@ from tkinter import messagebox
 
 from studylock.adult_blocklist import ADULT_DOMAINS
 from studylock.network import (
+    DEFAULT_VPN_PROCESSES,
     SAFESEARCH_HOST_LINES,
     AllowlistProxy,
     apply_family_dns,
-    restore_dns_dhcp,
+    restore_all_network,
 )
 from studylock.overlay import StudyOverlay, hash_pw
 from studylock.session import (
@@ -28,11 +29,11 @@ from studylock.session import (
     save_session,
 )
 
-# Global proxy instance for clean shutdown
 _PROXY: AllowlistProxy | None = None
 
 
 def unlock_cleanup() -> None:
+    """Return machine networking to normal and clear session."""
     global _PROXY
     if _PROXY:
         try:
@@ -40,8 +41,12 @@ def unlock_cleanup() -> None:
         except Exception:
             pass
         _PROXY = None
+    # Proxy snapshot restore + DNS DHCP + flush
+    try:
+        restore_all_network()
+    except Exception:
+        pass
     remove_hosts_block()
-    restore_dns_dhcp()
     clear_session()
     remove_startup()
 
@@ -70,10 +75,9 @@ def start_lock_session(session: dict) -> None:
 
     if use_proxy and allowed_sites:
         _PROXY = AllowlistProxy(allowed_sites)
-        ok, msg = _PROXY.start()
+        ok, _msg = _PROXY.start()
         if not ok:
             _PROXY = None
-            # continue with hosts/DNS only
 
     def on_unlock() -> None:
         unlock_cleanup()
@@ -83,8 +87,6 @@ def start_lock_session(session: dict) -> None:
 
 
 class SetupUI:
-    """Dark, simple, Cold Turkey-like setup."""
-
     BG = "#0d0d0d"
     CARD = "#161616"
     FG = "#f2f2f2"
@@ -95,7 +97,7 @@ class SetupUI:
     def __init__(self) -> None:
         self.root = tk.Tk()
         self.root.title("StudyLock")
-        self.root.geometry("560x720")
+        self.root.geometry("560x740")
         self.root.configure(bg=self.BG)
         self.root.resizable(False, False)
 
@@ -124,14 +126,13 @@ class SetupUI:
         cr.pack(fill="x", pady=4)
         tk.Label(cr, text="Custom (minutes)", fg=self.MUTED, bg=self.CARD).pack(side="left")
         self.custom_mins = tk.Entry(
-            cr, width=8, bg=self.INPUT, fg=self.FG, insertbackground=self.FG,
-            relief="flat",
+            cr, width=8, bg=self.INPUT, fg=self.FG, insertbackground=self.FG, relief="flat",
         )
         self.custom_mins.pack(side="left", padx=10)
 
         self._section(outer, "2. Allowed websites (only these open)")
         tk.Label(
-            outer, text="One domain per line. Everything else is blocked via proxy.",
+            outer, text="One domain per line. Everything else blocked via proxy.",
             fg=self.MUTED, bg=self.CARD, font=("Segoe UI", 9),
         ).pack(anchor="w")
         self.sites_text = self._textbox(outer, "wikipedia.org\ngithub.com\nstackoverflow.com\n")
@@ -148,7 +149,7 @@ class SetupUI:
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.apps_allow = self._textbox(left, "Code.exe\nchrome.exe\n", h=3)
 
-        tk.Label(right, text="Always block", fg=self.FG, bg=self.CARD,
+        tk.Label(right, text="Always block (+ VPNs auto)", fg=self.FG, bg=self.CARD,
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.apps_block = self._textbox(right, "Discord.exe\nSteam.exe\n", h=3)
 
@@ -157,6 +158,7 @@ class SetupUI:
         self.family_dns = tk.BooleanVar(value=True)
         self.safe_search = tk.BooleanVar(value=True)
         self.use_proxy = tk.BooleanVar(value=True)
+        self.block_vpn = tk.BooleanVar(value=True)
         self.use_password = tk.BooleanVar(value=False)
 
         for text, var in [
@@ -164,6 +166,7 @@ class SetupUI:
             ("Family DNS (CleanBrowsing Family)", self.family_dns),
             ("Force Safe Search (Google / Bing)", self.safe_search),
             ("Allowlist proxy — non-selected sites cannot load", self.use_proxy),
+            ("Block common VPN / tunnel apps", self.block_vpn),
             ("Emergency password", self.use_password),
         ]:
             tk.Checkbutton(
@@ -191,7 +194,8 @@ class SetupUI:
 
         tk.Label(
             self.root,
-            text="Run as Administrator for DNS + hosts.\nTimer survives restart.",
+            text="Run as Administrator for DNS + hosts.\n"
+                 "On unlock: proxy restored, DNS → DHCP, hosts cleaned, cache flushed.",
             font=("Segoe UI", 9), fg=self.MUTED, bg=self.BG, justify="center",
         ).pack(pady=(0, 14))
 
@@ -239,12 +243,13 @@ class SetupUI:
 
         apps_allow = self._lines(self.apps_allow)
         apps_block = self._lines(self.apps_block)
+        if self.block_vpn.get():
+            apps_block = list(dict.fromkeys(apps_block + DEFAULT_VPN_PROCESSES))
 
         blocked: list[str] = []
         if self.ban_adult.get():
             blocked.extend(ADULT_DOMAINS)
 
-        # Heavy distractors still hosts-blocked even with proxy (belt + suspenders)
         distractors = [
             "youtube.com", "www.youtube.com", "youtu.be",
             "twitter.com", "x.com", "instagram.com", "facebook.com",
@@ -258,7 +263,6 @@ class SetupUI:
 
         extra_hosts: list[str] = []
         if self.safe_search.get():
-            # Only force safe search host lines when google/bing not fully free-form
             extra_hosts.extend(SAFESEARCH_HOST_LINES)
 
         pw_hash = None
@@ -272,7 +276,7 @@ class SetupUI:
         if not allowed_sites and self.use_proxy.get():
             if not messagebox.askyesno(
                 "StudyLock",
-                "No allowed websites listed.\nProxy allowlist would block almost all browsing.\nContinue?",
+                "No allowed websites listed.\nProxy would block almost all browsing.\nContinue?",
             ):
                 return
 
@@ -282,7 +286,7 @@ class SetupUI:
         if not ok:
             if not messagebox.askyesno(
                 "StudyLock",
-                f"{msg}\n\nContinue anyway? (proxy/DNS may still work partially)",
+                f"{msg}\n\nContinue anyway?",
             ):
                 return
 
