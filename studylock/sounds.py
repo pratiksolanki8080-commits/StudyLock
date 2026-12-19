@@ -11,9 +11,59 @@ from pathlib import Path
 
 CACHE = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "StudyLock" / "sounds"
 
+# (key, human label, requires_headphones)
+AUDIO_PRESETS: list[tuple[str, str, bool]] = [
+    ("none", "Silence (Default)", False),
+    ("gamma40", "40 Hz Gamma Focus", True),
+    ("beta16", "16 Hz Beta Alert", True),
+    ("alpha10", "10 Hz Alpha Calm", True),
+    ("pink", "Pink Noise (1/f)", False),
+    ("rain", "Soft Rain", False),
+    ("wind", "Gentle Wind", False),
+]
 
-def pause_media() -> None:
-    """Best-effort pause Spotify / browser / system media before focus."""
+_BINAURAL_SPECS: dict[str, tuple[float, float, float]] = {
+    # key: (beat_hz, carrier_hz, pink_mix)
+    "gamma40": (40.0, 200.0, 0.12),
+    "beta16": (16.0, 200.0, 0.12),
+    "alpha10": (10.0, 200.0, 0.10),
+}
+
+
+def is_binaural_preset(kind: str) -> bool:
+    return kind in _BINAURAL_SPECS
+
+
+def pause_media(only_if_playing: bool = True) -> None:
+    """Pause active Windows media safely without accidentally resuming paused music."""
+    if only_if_playing:
+        ps = (
+            "Add-Type -AssemblyName System.Runtime.WindowsRuntime; "
+            "$null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,"
+            "Windows.Media.Control,ContentType=WindowsRuntime]; "
+            "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | "
+            "Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 "
+            "-and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
+            "$mgrOp = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync(); "
+            "$mgr = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($mgrOp)).GetAwaiter().GetResult(); "
+            "if ($mgr) { "
+            "foreach ($s in $mgr.GetSessions()) { "
+            "$info = $s.GetPlaybackInfo(); "
+            "if ($info -and $info.PlaybackStatus.ToString() -eq 'Playing') { "
+            "$null = $s.TryPauseAsync(); "
+            "} } }"
+        )
+        try:
+            subprocess.run(
+                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+                capture_output=True,
+                check=False,
+                timeout=4,
+            )
+        except Exception:
+            pass
+        return
+
     try:
         import keyboard
 
@@ -22,11 +72,12 @@ def pause_media() -> None:
     except Exception:
         pass
     try:
-        # VK_MEDIA_PLAY_PAUSE = 179
         subprocess.run(
             [
                 "powershell",
                 "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
                 "-Command",
                 "(New-Object -ComObject WScript.Shell).SendKeys([char]179)",
             ],
@@ -38,9 +89,95 @@ def pause_media() -> None:
         pass
 
 
+def _next_pink(b: list[float]) -> float:
+    w = random.uniform(-1.0, 1.0)
+    b[0] = 0.99886 * b[0] + w * 0.0555179
+    b[1] = 0.99332 * b[1] + w * 0.0750759
+    b[2] = 0.96900 * b[2] + w * 0.1538520
+    b[3] = 0.86650 * b[3] + w * 0.3104856
+    b[4] = 0.55000 * b[4] + w * 0.5329522
+    b[5] = -0.7616 * b[5] - w * 0.0168980
+    out = (b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362) * 0.05
+    b[6] = w * 0.115926
+    return out
+
+
+def synth_binaural_wav(
+    path: Path,
+    beat_hz: float = 40.0,
+    carrier_hz: float = 200.0,
+    duration_sec: int = 6,
+    pink_mix: float = 0.12,
+    sample_rate: int = 44100,
+    tone_gain: float = 0.16,
+) -> Path:
+    """Zero-dep seamless stereo binaural beat + optional 1/f pink noise WAV."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n_samples = int(sample_rate * duration_sec)
+    f_left = round(carrier_hz * duration_sec) / duration_sec
+    f_right = round((carrier_hz + beat_hz) * duration_sec) / duration_sec
+
+    b_l = [0.0] * 7
+    b_r = [0.0] * 7
+    pink_l: list[float] = []
+    pink_r: list[float] = []
+    if pink_mix > 0:
+        for _ in range(n_samples):
+            pink_l.append(_next_pink(b_l))
+            pink_r.append(_next_pink(b_r))
+        # Short loop crossfade on noise layer for click-free repeat
+        fade = min(2048, n_samples // 10)
+        for i in range(fade):
+            alpha = i / fade
+            j = n_samples - fade + i
+            pink_l[i] = pink_l[i] * alpha + pink_l[j] * (1.0 - alpha)
+            pink_r[i] = pink_r[i] * alpha + pink_r[j] * (1.0 - alpha)
+
+    frames = bytearray(n_samples * 4)
+    two_pi = 2.0 * math.pi
+    pack_into = struct.pack_into
+
+    for i in range(n_samples):
+        if tone_gain > 0 and carrier_hz > 0:
+            t = i / sample_rate
+            l_val = tone_gain * math.sin(two_pi * f_left * t)
+            r_val = tone_gain * math.sin(two_pi * f_right * t)
+        else:
+            l_val = 0.0
+            r_val = 0.0
+        if pink_mix > 0:
+            l_val += pink_mix * pink_l[i]
+            r_val += pink_mix * pink_r[i]
+        l_int = max(-32767, min(32767, int(l_val * 32767)))
+        r_int = max(-32767, min(32767, int(r_val * 32767)))
+        pack_into("<hh", frames, i * 4, l_int, r_int)
+
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(frames)
+    return path
+
+
+def _binaural(kind: str) -> Path:
+    beat_hz, carrier_hz, pink_mix = _BINAURAL_SPECS[kind]
+    path = CACHE / f"binaural_{kind}_v1.wav"
+    if path.exists() and path.stat().st_size > 10000:
+        return path
+    return synth_binaural_wav(path, beat_hz=beat_hz, carrier_hz=carrier_hz, pink_mix=pink_mix)
+
+
+def _pink() -> Path:
+    path = CACHE / "pink_stereo_v1.wav"
+    if path.exists() and path.stat().st_size > 10000:
+        return path
+    return synth_binaural_wav(path, beat_hz=0.0, carrier_hz=0.0, pink_mix=0.28, tone_gain=0.0)
+
+
 def _write_mono_wav(path: Path, samples: list[float], rate: int = 22050) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(path), "w") as w:
+    with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(rate)
@@ -56,14 +193,11 @@ def _rain(seconds: float = 6.0, rate: int = 22050) -> Path:
         return path
     n = int(seconds * rate)
     samples: list[float] = []
-    # filtered noise ≈ soft rain
     state = 0.0
     for i in range(n):
         white = random.uniform(-1, 1)
         state = 0.92 * state + 0.08 * white
-        drip = 0.0
-        if random.random() < 0.002:
-            drip = random.uniform(0.2, 0.6)
+        drip = random.uniform(0.2, 0.6) if random.random() < 0.002 else 0.0
         samples.append(max(-1.0, min(1.0, state * 0.55 + drip * (i % 200) / 200 * 0.3)))
     _write_mono_wav(path, samples, rate)
     return path
@@ -105,22 +239,47 @@ def _bowl(seconds: float = 4.0, rate: int = 22050) -> Path:
     return path
 
 
+def _resolve_path(kind: str) -> Path | None:
+    if kind == "none":
+        return None
+    if kind in _BINAURAL_SPECS:
+        return _binaural(kind)
+    if kind == "pink":
+        return _pink()
+    if kind == "rain":
+        return _rain()
+    if kind == "wind":
+        return _wind()
+    if kind == "bowl":
+        return _bowl()
+    return _rain()
+
+
 def ensure_sound_cache() -> None:
-    """Generate small loop files once (cheap)."""
+    """Generate small loop files once."""
     try:
         _rain()
         _wind()
         _bowl()
+        _pink()
+        _binaural("gamma40")
+        _binaural("alpha10")
     except Exception:
         pass
 
 
 def play_loop(kind: str = "rain") -> bool:
-    """Loop nature sound in background. Windows winsound."""
+    """Loop nature, pink noise, or stereo binaural beat in background."""
+    if not kind or kind == "none":
+        stop_sounds()
+        return True
     try:
         import winsound
 
-        path = _rain() if kind == "rain" else _wind() if kind == "wind" else _bowl()
+        path = _resolve_path(kind)
+        if not path:
+            stop_sounds()
+            return True
         winsound.PlaySound(
             str(path),
             winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP | winsound.SND_NODEFAULT,
@@ -134,7 +293,7 @@ def play_once(kind: str = "bowl") -> bool:
     try:
         import winsound
 
-        path = _bowl() if kind == "bowl" else _rain()
+        path = _resolve_path(kind) or _bowl()
         winsound.PlaySound(
             str(path),
             winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
