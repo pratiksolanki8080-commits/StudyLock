@@ -59,7 +59,7 @@ When enabled in the desktop app, the Android companion can:
 - Repeat the configured spoken accountability lines and escalating vibration until the user returns to StudyLock.
 - Keep a visible foreground-service notification while monitoring.
 
-The default voice lines are **“he is cheating.”** and **“he is cheating with his future.”** The alert interval, wording, voice and vibration can be configured in the desktop app. Sound loudness is still bounded by the phone's TTS/audio settings and vibration hardware; the app does not silently override the phone's system volume.
+The default voice reminders are neutral: **“Return to StudyLock.”** and **“Your focus session is still running. Return to StudyLock.”** You can customise both lines, the alert interval, voice and vibration in the desktop app. Sound loudness is still bounded by the phone's TTS/audio settings and vibration hardware; the app does not silently override the phone's system volume.
 
 **Important Android limitation:** an ordinary APK cannot silently prevent its owner from opening Settings, switching apps, force-stopping it or uninstalling it. StudyLock reports and discourages those actions; it is not a device-owner kiosk. Stronger kiosk enforcement needs explicit Android Enterprise/device-owner provisioning, which is not part of this build. Android battery management and manufacturer-specific restrictions can also interrupt monitoring.
 
