@@ -24,7 +24,8 @@ def open_game_launcher(break_minutes: int = 8) -> None:
     root = tk.Tk()
     root.title("StudyLock - Rest & Reward")
     root.configure(bg=BG)
-    root.geometry("860x700")\n    root.minsize(760, 620)
+    root.geometry("860x700")
+    root.minsize(760, 620)
     root.attributes("-topmost", True)
 
     end_at = time.time() + max(1, break_minutes) * 60
