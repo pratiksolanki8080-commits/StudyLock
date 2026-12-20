@@ -1243,12 +1243,16 @@ class StudyOverlay:
             return max(0.0, min(self.total, self.total - self._remaining()))
         return max(0.0, time.time() - self.start_unix - self._paused_break_seconds)
 
-    def _ensure_fullscreen(self) -> None:
+    def _ensure_fullscreen(self, take_focus: bool = False) -> None:
         if self._finished or self._in_pill_mode:
             return
         try:
+            self.root.deiconify()
             self.root.attributes("-fullscreen", True)
             self.root.attributes("-topmost", True)
+            if take_focus:
+                self.root.lift()
+                self.root.focus_force()
         except tk.TclError:
             pass
 
@@ -1406,6 +1410,15 @@ class StudyOverlay:
                 text="Spotify could not be opened. Check its installation or your default browser.",
                 fg=DANGER,
             )
+            return
+
+        # Let the player receive mouse/keyboard input. The shield stays alive
+        # behind it; app/site guards remain active, and focus is restored at rest end.
+        try:
+            self.root.attributes("-topmost", False)
+            self.root.lift()
+        except tk.TclError:
+            pass
 
     def _end_protected_break(self) -> None:
         if not self._break_active or self._finished:
@@ -1450,6 +1463,8 @@ class StudyOverlay:
                 )
             except Exception:
                 pass
+
+        self._ensure_fullscreen(take_focus=True)
 
         if final_break:
             self._finish(held=True, computed_break_minutes=max(1, int(round(duration / 60.0))))
