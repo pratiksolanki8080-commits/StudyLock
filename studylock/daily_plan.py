@@ -125,7 +125,6 @@ def save_weekly_schedule(
         raise ValueError("Choose at least one study day, or turn the schedule off.")
     if enabled and end <= start:
         raise ValueError("Study end time must be later than the start time on the same day.")
-    old_schedule = get_weekly_schedule()
     schedule = {
         "enabled": bool(enabled),
         "days": normal_days,
