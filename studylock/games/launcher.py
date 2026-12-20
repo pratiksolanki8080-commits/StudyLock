@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import math
+import os
 import subprocess
 import time
 import webbrowser
 import tkinter as tk
 
-from studylock.sounds import pause_media, play_loop, play_once, stop_sounds
+from studylock.sounds import pause_media, pause_spotify_media, play_loop, play_once, stop_sounds
 
 SPOTIFY_FOCUS = "".join(["https://", "open.", "spotify", ".com/genre/0JQ5DJlgRkc0ujFHUshtpT"])
 SPOTIFY_URI = "spotify:search:lofi%20focus"
@@ -35,6 +36,7 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         "children": [],
         "meditation_cancel": None,
         "spotify_opened": False,
+        "spotify_native": False,
         "rest_active": False,
     }
 
@@ -69,8 +71,8 @@ def open_game_launcher(break_minutes: int = 8) -> None:
             except Exception:
                 pass
         stop_sounds()
-        if state.get("spotify_opened"):
-            pause_media(only_if_playing=True)
+        if state.get("spotify_native"):
+            pause_spotify_media()
         for w in list(state["children"]):
             try:
                 w.destroy()
@@ -86,8 +88,8 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         state["rest_active"] = False
         stop_sounds()
         play_once("bowl")
-        if state.get("spotify_opened"):
-            pause_media(only_if_playing=True)
+        if state.get("spotify_native"):
+            pause_spotify_media()
         for w in list(state["children"]):
             try:
                 w.destroy()
@@ -305,7 +307,7 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         )
         card(
             "Music (Spotify)",
-            "Opens focus playlist — safely paused if playing when break ends",
+            "Opens the Spotify desktop app; StudyLock pauses Spotify when the break ends. Web Player needs manual pause.",
             open_spotify,
         )
 
@@ -374,8 +376,15 @@ def open_game_launcher(break_minutes: int = 8) -> None:
     def open_spotify() -> None:
         state["spotify_opened"] = True
         try:
-            webbrowser.open(SPOTIFY_URI)
+            if os.name == "nt":
+                # Prefer the desktop client so Windows exposes a Spotify-specific
+                # media session that StudyLock can pause without touching other apps.
+                os.startfile(SPOTIFY_URI)
+                state["spotify_native"] = True
+            else:
+                webbrowser.open(SPOTIFY_URI)
         except Exception:
+            state["spotify_native"] = False
             webbrowser.open(SPOTIFY_FOCUS)
 
     show_menu()
