@@ -636,6 +636,14 @@ class AllowlistProxy:
             "brave.com",
             "cloudflare.com",
         }
+        self._base_allowed = set(self.allowed)
+        self._rest_music_domains = {
+            "spotify.com",
+            "scdn.co",
+            "spotifycdn.com",
+            "spotifycdn.net",
+            "spotifycdn.co",
+        }
         self.blocked_domains = {
             d.lower().strip().removeprefix("http://").removeprefix("https://").split("/")[0]
             for d in (blocked_domains or [])
@@ -646,6 +654,19 @@ class AllowlistProxy:
         ]
         self._server: _ReusableThreadingTCPServer | None = None
         self._thread: threading.Thread | None = None
+
+    def set_rest_music_access(self, enabled: bool) -> None:
+        """Temporarily allow Spotify delivery domains while the protected break is active.
+
+        Explicit user-blocked domains still take precedence in the proxy handler.
+        Domains already present in the user's allowlist are never removed.
+        """
+        if not self.allowlist_mode:
+            return
+        if enabled:
+            self.allowed.update(self._rest_music_domains)
+        else:
+            self.allowed.difference_update(self._rest_music_domains - self._base_allowed)
 
     def start(self) -> tuple[bool, str]:
         try:
