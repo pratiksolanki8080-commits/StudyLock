@@ -87,10 +87,10 @@ def install_startup() -> None:
     script = str(Path(__file__).resolve().parent.parent / "studylock.py")
     if getattr(sys, "frozen", False):
         tr = f'"{exe}" --resume'
-        fallback_line = f'@echo off\\r\\n"{exe}" --resume\\r\\n'
+        fallback_line = f'@echo off\r\n"{exe}" --resume\r\n'
     else:
         tr = f'"{exe}" "{script}" --resume'
-        fallback_line = f'@echo off\\r\\n"{exe}" "{script}" --resume\\r\\n'
+        fallback_line = f'@echo off\r\n"{exe}" "{script}" --resume\r\n'
     try:
         p = subprocess.run(
             [
