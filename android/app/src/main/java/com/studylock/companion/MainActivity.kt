@@ -3,7 +3,7 @@ package com.studylock.companion
 import android.Manifest
 import android.app.Activity
 import android.app.AppOpsManager
-import android.app.DevicePolicyManager
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
