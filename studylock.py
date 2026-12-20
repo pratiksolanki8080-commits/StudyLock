@@ -308,7 +308,13 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
         blocked_keywords=blocked_keywords,
         on_extend=on_extend,
         on_timer_sync=on_timer_sync,
-        break_interval_minutes=int(session.get("break_interval_minutes") or 0),
+        break_interval_minutes=int(
+            session.get("break_interval_minutes")
+            or (30 if bool(session.get("schedule_short_breaks", False)) else 0)
+        ),
+        schedule_short_breaks=bool(
+            session.get("schedule_short_breaks", bool(session.get("break_interval_minutes")))
+        ),
         break_duration_minutes=int(session.get("break_duration_minutes") or 5),
         final_break_minutes=(
             int(session.get("break_minutes") or 8)

@@ -127,6 +127,7 @@ class StudyOverlay:
         on_extend: Callable[[float, str], None] | None = None,
         on_timer_sync: Callable[[float, float, str, bool, bool], None] | None = None,
         break_interval_minutes: int = 0,
+        schedule_short_breaks: bool | None = None,
         break_duration_minutes: int = 5,
         final_break_minutes: int = 0,
         on_break_state: Callable[[bool], None] | None = None,
@@ -146,7 +147,12 @@ class StudyOverlay:
         self.on_extend = on_extend
         self.on_timer_sync = on_timer_sync
         self.on_break_state = on_break_state
-        self.break_interval_seconds = max(0, int(break_interval_minutes)) * 60
+        if schedule_short_breaks is None:
+            schedule_short_breaks = int(break_interval_minutes) > 0
+        self.schedule_short_breaks = bool(schedule_short_breaks and int(break_interval_minutes) > 0)
+        self.break_interval_seconds = (
+            max(1, int(break_interval_minutes)) * 60 if self.schedule_short_breaks else 0
+        )
         self.break_duration_seconds = max(60, int(break_duration_minutes) * 60)
         self.final_break_seconds = max(0, int(final_break_minutes)) * 60
         self._next_break_elapsed = float(self.break_interval_seconds)
@@ -160,7 +166,12 @@ class StudyOverlay:
         self._break_frame: tk.Frame | None = None
         self._break_timer_lbl: tk.Label | None = None
         self._break_status_lbl: tk.Label | None = None
+        self.break_hint_lbl: tk.Label | None = None
         self._break_spotify_native = False
+        self._park_items_box: tk.Listbox | None = None
+        self._park_status_lbl: tk.Label | None = None
+        self._tray_icon = None
+        self._tray_unavailable = False
         self.block_name = block_name or "Study block"
         self.if_then = if_then or ""
         self.stake_note = stake_note or ""
@@ -198,7 +209,7 @@ class StudyOverlay:
         self.root.attributes("-fullscreen", True)
         self.root.attributes("-topmost", True)
         self.root.protocol("WM_DELETE_WINDOW", lambda: None)
-        self.root.bind("<FocusIn>", lambda _event: self._ensure_fullscreen())
+        self.root.bind("<FocusIn>", self._on_root_focus_in)
 
         self._pill_win: tk.Toplevel | None = None
         self._pill_time_lbl: tk.Label | None = None
@@ -364,7 +375,17 @@ class StudyOverlay:
         self.bar_fg = self.bar.create_rectangle(0, 0, 0, 8, fill=SAGE, outline="")
 
         self.progress_lbl = tk.Label(center, text="", font=("Segoe UI", 10), fg=MUTED, bg=BG)
-        self.progress_lbl.pack(pady=(0, 10))
+        self.progress_lbl.pack(pady=(0, 4))
+
+        self.break_hint_lbl = tk.Label(
+            center,
+            text="",
+            font=("Segoe UI", 9, "bold"),
+            fg=AMBER,
+            bg=BG,
+        )
+        self.break_hint_lbl.pack(pady=(0, 9))
+        self._update_break_hint()
 
         # Persistent phone breach / freeze alert banner
         self.phone_alert_lbl = tk.Label(center, text="", font=("Segoe UI", 11, "bold"), fg=DANGER, bg=BG)
@@ -712,6 +733,55 @@ class StudyOverlay:
         except Exception:
             pass
 
+    def _refresh_parking_items(self) -> None:
+        box = getattr(self, "_park_items_box", None)
+        if box is None:
+            return
+        try:
+            if not box.winfo_exists():
+                return
+            box.delete(0, "end")
+            recent = list(reversed(self.parking_lot[-12:]))
+            if not recent:
+                box.insert("end", "No thoughts parked yet.")
+            else:
+                for item in recent:
+                    box.insert("end", f"• {item}")
+        except tk.TclError:
+            pass
+
+    def _save_parking_thought(self, value: str) -> bool:
+        thought = (value or "").strip()
+        if not thought:
+            status = getattr(self, "_park_status_lbl", None)
+            if status is not None:
+                try:
+                    status.config(text="Type a thought before saving.", fg=AMBER)
+                except tk.TclError:
+                    pass
+            return False
+
+        self.parking_lot.append(thought)
+        save_parking_lot(self.parking_lot)
+        if self.phone_lock is not None:
+            try:
+                self.phone_lock.update_session(parking_lot=self.parking_lot)
+            except Exception:
+                pass
+        try:
+            self.park_btn.config(text=self._park_btn_text())
+        except Exception:
+            pass
+        self._refresh_parking_items()
+        status = getattr(self, "_park_status_lbl", None)
+        if status is not None:
+            try:
+                status.config(text="Saved to your Parking Lot. Return to the task when ready.", fg=SAGE)
+            except tk.TclError:
+                pass
+        self._show_nudge("Thought parked — back to your task.")
+        return True
+
     def _open_parking_lot(self) -> None:
         if self._park_win is not None:
             try:
@@ -723,25 +793,38 @@ class StudyOverlay:
                 pass
 
         win = tk.Toplevel(self.root)
-        win.overrideredirect(True)
-        win.configure(bg=CARD)
-        win.attributes("-topmost", True)
-        w, h = 440, 118
+        win.title("StudyLock · Parking Lot")
+        win.configure(bg=BG)
+        win.resizable(False, False)
+        win.transient(self.root)
+        try:
+            win.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        w, h = 560, 390
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
-        win.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 3}")
+        win.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}")
         self._park_win = win
 
-        frame = tk.Frame(win, bg=CARD, padx=16, pady=12, highlightbackground=AMBER, highlightthickness=1)
-        frame.pack(fill="both", expand=True)
-
+        frame = tk.Frame(win, bg=CARD, padx=20, pady=16, highlightbackground=AMBER, highlightthickness=1)
+        frame.pack(fill="both", expand=True, padx=8, pady=8)
         tk.Label(
             frame,
-            text="Distraction Parking Lot — capture it, let it go until 00:00",
-            font=("Segoe UI", 9, "bold"),
+            text="PARK THE THOUGHT. KEEP YOUR FOCUS.",
+            font=("Segoe UI", 12, "bold"),
             fg=AMBER,
             bg=CARD,
         ).pack(anchor="w")
+        tk.Label(
+            frame,
+            text="Write the distraction down. Saving does not end your focus session, and the saved thought stays here.",
+            font=("Segoe UI", 9),
+            fg=MUTED,
+            bg=CARD,
+            wraplength=500,
+            justify="left",
+        ).pack(anchor="w", pady=(5, 12))
 
         entry = tk.Entry(
             frame,
@@ -751,48 +834,91 @@ class StudyOverlay:
             relief="flat",
             font=("Segoe UI", 11),
         )
-        entry.pack(fill="x", pady=(8, 8), ipady=5)
-        entry.focus_force()
+        entry.pack(fill="x", pady=(0, 10), ipady=7)
+
+        actions = tk.Frame(frame, bg=CARD)
+        actions.pack(fill="x")
+        self._park_status_lbl = tk.Label(
+            actions,
+            text="Your saved thoughts will appear below.",
+            font=("Segoe UI", 8),
+            fg=MUTED,
+            bg=CARD,
+            anchor="w",
+        )
+        self._park_status_lbl.pack(side="left", fill="x", expand=True)
+
+        def save_item(_event=None) -> None:
+            value = entry.get().strip()
+            if self._save_parking_thought(value):
+                entry.delete(0, "end")
+            entry.focus_set()
+
+        tk.Button(
+            actions,
+            text="Save thought",
+            command=save_item,
+            bg=SAGE,
+            fg="#0E1014",
+            activebackground="#8DB58F",
+            relief="flat",
+            padx=14,
+            pady=6,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side="right", padx=(8, 0))
 
         def close_win(_event=None) -> None:
             self._park_win = None
+            self._park_items_box = None
+            self._park_status_lbl = None
             try:
                 win.destroy()
             except Exception:
                 pass
+            try:
+                self.root.attributes("-topmost", True)
+                self.root.after(0, self._ensure_fullscreen, True)
+            except Exception:
+                pass
 
-        def save_item(_event=None) -> None:
-            val = entry.get().strip()
-            if val:
-                self.parking_lot.append(val)
-                save_parking_lot(self.parking_lot)
-                if self.phone_lock is not None:
-                    self.phone_lock.update_session(parking_lot=self.parking_lot)
-                try:
-                    self.park_btn.config(text=self._park_btn_text())
-                except Exception:
-                    pass
-                self._show_nudge("Thought parked — back to your task.")
-            close_win()
-
-        row = tk.Frame(frame, bg=CARD)
-        row.pack(fill="x")
-        tk.Label(row, text="Enter to save · Esc to close", font=("Segoe UI", 8), fg=MUTED, bg=CARD).pack(side="left")
         tk.Button(
-            row,
-            text="Park",
-            command=save_item,
-            bg=SAGE,
-            fg="#0E1014",
+            actions,
+            text="Done",
+            command=close_win,
+            bg=INPUT,
+            fg=FG,
+            activebackground=INPUT,
             relief="flat",
             padx=12,
-            pady=3,
-            font=("Segoe UI", 9, "bold"),
+            pady=6,
+            font=("Segoe UI", 9),
         ).pack(side="right")
+
+        tk.Label(frame, text="RECENTLY PARKED", font=("Segoe UI", 8, "bold"), fg=MUTED, bg=CARD).pack(
+            anchor="w", pady=(16, 5)
+        )
+        self._park_items_box = tk.Listbox(
+            frame,
+            height=8,
+            bg=INPUT,
+            fg=FG,
+            selectbackground=SAGE_DARK,
+            selectforeground=FG,
+            relief="flat",
+            borderwidth=0,
+            font=("Segoe UI", 9),
+            activestyle="none",
+        )
+        self._park_items_box.pack(fill="both", expand=True)
+        self._refresh_parking_items()
 
         entry.bind("<Return>", save_item)
         entry.bind("<Escape>", close_win)
         win.bind("<Escape>", close_win)
+        win.protocol("WM_DELETE_WINDOW", close_win)
+        win.lift()
+        win.focus_force()
+        entry.focus_force()
 
     def _enter_pill_mode(self) -> None:
         if self._in_pill_mode:
@@ -1243,6 +1369,37 @@ class StudyOverlay:
             return max(0.0, min(self.total, self.total - self._remaining()))
         return max(0.0, time.time() - self.start_unix - self._paused_break_seconds)
 
+    def _on_root_focus_in(self, _event=None) -> None:
+        park_window = getattr(self, "_park_win", None)
+        try:
+            if park_window is not None and park_window.winfo_exists():
+                return
+        except tk.TclError:
+            pass
+        self._ensure_fullscreen()
+
+    def _update_break_hint(self, frozen: bool = False) -> None:
+        hint = getattr(self, "break_hint_lbl", None)
+        if hint is None:
+            return
+        if not getattr(self, "schedule_short_breaks", False) or not getattr(self, "break_interval_seconds", 0):
+            text = "Scheduled short rests are off · enable them in StudyLock → Focus."
+            color = MUTED
+        else:
+            until = max(0, int(self._next_break_elapsed - self._elapsed() + 0.999))
+            minutes, seconds = divmod(until, 60)
+            rest_minutes = max(1, int(round(self.break_duration_seconds / 60.0)))
+            text = f"NEXT PROTECTED REST IN {minutes:02d}:{seconds:02d}  ·  {rest_minutes} MIN REST"
+            if frozen:
+                text += "  ·  TIMER PAUSED"
+                color = AMBER
+            else:
+                color = SAGE
+        try:
+            hint.config(text=text, fg=color)
+        except tk.TclError:
+            pass
+
     def _ensure_fullscreen(self, take_focus: bool = False) -> None:
         if getattr(self, "_finished", False) or getattr(self, "_in_pill_mode", False):
             return
@@ -1332,7 +1489,7 @@ class StudyOverlay:
 
         timer = tk.Label(
             frame,
-            text="05:00",
+            text=f"{duration_seconds // 60:02d}:{duration_seconds % 60:02d}",
             font=("Consolas", 40, "bold"),
             fg=SAGE,
             bg=CARD,
@@ -1720,6 +1877,7 @@ class StudyOverlay:
                 self.progress_lbl.config(text=f"{int(done * 100)}% complete{suffix}")
 
         self.timer_lbl.config(text=disp, fg=DANGER if frozen else FG)
+        self._update_break_hint(frozen)
         self.bar.coords(self.bar_fg, 0, 0, int(420 * done), 8)
 
         if self._zen_mode:
@@ -1758,6 +1916,7 @@ class StudyOverlay:
             return
         self._finished = True
         self._stop_evt.set()
+        self._stop_tray_icon()
         stop_sounds()
         self._unblock_keys()
 
@@ -1800,6 +1959,51 @@ class StudyOverlay:
 
         self.on_unlock(result)
 
+    def _tray_image(self):
+        from PIL import Image, ImageDraw
+
+        image = Image.new("RGBA", (64, 64), (10, 16, 13, 255))
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((4, 4, 60, 60), radius=14, fill=(32, 58, 42, 255), outline=(167, 197, 165, 255), width=2)
+        draw.text((22, 12), "S", fill=(242, 240, 233, 255))
+        return image
+
+    def _tray_show(self, _icon=None, _item=None) -> None:
+        try:
+            self.root.after(0, self._ensure_fullscreen, True)
+        except tk.TclError:
+            pass
+
+    def _start_tray_icon(self) -> None:
+        if self._tray_icon is not None or self._tray_unavailable:
+            return
+        try:
+            import pystray
+
+            menu = pystray.Menu(
+                pystray.MenuItem("Show StudyLock focus screen", self._tray_show, default=True),
+                pystray.MenuItem("Focus session is active", None, enabled=False),
+            )
+            self._tray_icon = pystray.Icon(
+                "StudyLock",
+                self._tray_image(),
+                "StudyLock · Focus session active",
+                menu,
+            )
+            self._tray_icon.run_detached()
+        except Exception:
+            self._tray_icon = None
+            self._tray_unavailable = True
+
+    def _stop_tray_icon(self) -> None:
+        icon = self._tray_icon
+        self._tray_icon = None
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:
+                pass
+
     def run(self) -> None:
         if self.audio_preset and self.audio_preset != "none":
             threading.Thread(target=play_loop, args=(self.audio_preset,), daemon=True).start()
@@ -1809,5 +2013,6 @@ class StudyOverlay:
         self.root.after(0, self._ensure_fullscreen)
         self.root.after(250, self._ensure_fullscreen)
         self.root.after(1000, self._ensure_fullscreen)
+        self.root.after(350, self._start_tray_icon)
         self._tick()
         self.root.mainloop()
