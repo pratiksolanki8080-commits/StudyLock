@@ -422,8 +422,13 @@ class StudyLockDesktopApp:
         self.audio_menu.set(audio_default)
         self.audio_preset = audio_label_to_key.get(audio_default, "none")
         self._switch(options, "enable_recall", "2-minute active-recall checkpoint before unlock", True)
-        self._switch(options, "ultimate", "Open the rest and reward area after a completed block", True)
-        self._entry(options, "break_minutes", "REWARD BREAK (MINUTES)", "8")
+        self._switch(options, "schedule_short_breaks", "Take protected short breaks during long sessions", True,
+                     "The lock stays active. Only rest activities are available; games and social feeds stay blocked.")
+        self._entry(options, "break_interval_minutes", "FOCUS MINUTES BETWEEN SHORT BREAKS", "30")
+        self._entry(options, "break_duration_minutes", "SHORT BREAK LENGTH (MINUTES)", "5")
+        self._switch(options, "ultimate", "Take a protected final rest before unlocking", True,
+                     "The lock stays active until this rest finishes. No reward games or free-use break.")
+        self._entry(options, "break_minutes", "FINAL PROTECTED REST (MINUTES)", "8")
         self._entry(options, "if_then", "WHEN I FEEL THE URGE TO QUIT", "Park the thought, breathe slowly, and do the next tiny step.")
         self._entry(options, "stake_note", "WHY THIS BLOCK MATTERS (OPTIONAL)", "")
         self._switch(options, "pause_music", "Pause currently playing media when a block starts", True)
@@ -432,10 +437,10 @@ class StudyLockDesktopApp:
         timing = self._card(focus_page, "Session behaviour", "Keep the session simple. Your goal, timer and optional sound are set from Home.")
         self._switch(timing, "enable_recall", "Ask for a 2-minute recall summary before completion", True,
                      "Write what you remember before checking your notes.")
-        self._switch(timing, "ultimate", "Open the recovery and reward area after a completed session", True,
-                     "The break is separated from the focus timer.")
+        self._switch(timing, "ultimate", "Take a protected final rest before unlocking", True,
+                     "The focus lock stays on during the rest. No games or free-use break.")
         self._switch(timing, "pause_music", "Pause currently playing media when the focus block begins", True)
-        ctk.CTkLabel(timing, text="Use Home for the session goal, duration, focus sound and break length. Your last-used settings are saved on this PC.", text_color=MUTED, font=("Segoe UI", 10), wraplength=780, justify="left").pack(anchor="w", pady=(10, 0))
+        ctk.CTkLabel(timing, text="Use Home to set how many focus minutes happen between short protected breaks and how long each rest lasts. Website/app protection remains active during every break.", text_color=MUTED, font=("Segoe UI", 10), wraplength=780, justify="left").pack(anchor="w", pady=(10, 0))
 
         rules = self._new_page("Websites & apps")
         c = self._card(rules, "Website rules", "One domain per line. Use an allowlist for study sites and a denylist for distractions.")
@@ -1490,9 +1495,16 @@ class StudyLockDesktopApp:
                     raise ValueError("Enter the emergency password, or switch that option off.")
                 password_hash = hash_pw(password)
 
+            schedule_short_breaks = yes("schedule_short_breaks", True)
+            break_interval_minutes = int(text("break_interval_minutes") or "30")
+            break_duration_minutes = int(text("break_duration_minutes") or "5")
             break_minutes = int(text("break_minutes") or "8")
-            if break_minutes < 1 or break_minutes > 180:
-                raise ValueError("Break duration must be between 1 and 180 minutes.")
+            if break_interval_minutes < 1 or break_interval_minutes > 240:
+                raise ValueError("Short breaks must be scheduled after 1–240 focus minutes.")
+            if break_duration_minutes < 1 or break_duration_minutes > 20:
+                raise ValueError("A short protected break must be between 1 and 20 minutes.")
+            if yes("ultimate", True) and (break_minutes < 1 or break_minutes > 30):
+                raise ValueError("Final protected rest must be between 1 and 30 minutes.")
             alarm_interval = int(text("android_alarm_interval") or "5")
             if alarm_interval < 3 or alarm_interval > 30:
                 raise ValueError("Android reminder interval must be between 3 and 30 seconds.")
@@ -1519,6 +1531,9 @@ class StudyLockDesktopApp:
                 "block_name": text("block_name") or "Study block",
                 "if_then": text("if_then"), "stake_note": text("stake_note"),
                 "ultimate": yes("ultimate", True), "enable_recall": yes("enable_recall", True),
+                "schedule_short_breaks": schedule_short_breaks,
+                "break_interval_minutes": break_interval_minutes if schedule_short_breaks else 0,
+                "break_duration_minutes": break_duration_minutes,
                 "break_minutes": break_minutes,
                 "allowed_apps": area("allowed_apps"), "blocked_apps": apps_block,
                 "allowed_sites": allowed_sites, "blocked_domains": blocked,
