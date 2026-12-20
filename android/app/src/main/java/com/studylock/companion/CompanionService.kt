@@ -34,6 +34,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -48,7 +49,8 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
 
     private val handler = Handler(Looper.getMainLooper())
     private val network = Executors.newSingleThreadExecutor()
-    private var sessionUrl = ""
+    private val pollInFlight = AtomicBoolean(false)
+    @Volatile private var sessionUrl = ""
     private var lastMagnitude = 9.81f
     private var lastMotionAt = 0L
     @Volatile private var screenOff = false
@@ -61,7 +63,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
     private var ttsReady = false
     private var tts: TextToSpeech? = null
     private var vibration: Vibrator? = null
-    private var currentConfig = JSONObject()
+    @Volatile private var currentConfig = JSONObject()
     private var loopStarted = false
     private var receiverRegistered = false
 
@@ -183,6 +185,10 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (sessionUrl.isBlank()) return
+            if (!pollInFlight.compareAndSet(false, true)) {
+                handler.postDelayed(this, 1800L)
+                return
+            }
             network.execute {
                 try {
                     val state = getJson("/api/state")
@@ -230,6 +236,8 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     postJson("/api/native_heartbeat", JSONObject().put("visible", visible))
                 } catch (error: Exception) {
                     Log.w(TAG, "Companion sync failed", error)
+                } finally {
+                    pollInFlight.set(false)
                 }
             }
             handler.postDelayed(this, 1800L)
