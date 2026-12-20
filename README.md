@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/studylock-logo.webp" alt="StudyLock logo" width="168" />
+
 # StudyLock
 
 **A desktop-first focus system with a native Android accountability companion.**
