@@ -1208,7 +1208,10 @@ class StudyOverlay:
             rest_min = 12
         else:
             rest_min = 15
-        self._start_protected_break(rest_min, final=True)
+        if self.final_break_seconds > 0:
+            self._start_protected_break(rest_min, final=True)
+        else:
+            self._finish(held=True)
 
     def _block_keys(self) -> None:
         for seq in ("<Alt-F4>", "<Control-Escape>", "<Escape>"):
@@ -1278,8 +1281,13 @@ class StudyOverlay:
             except Exception:
                 pass
 
+        # A full-screen shield sits above the focus UI, so the old timer controls
+        # cannot be clicked while the user is resting.
+        shield = tk.Frame(self.root, bg=BG)
+        shield.place(relx=0, rely=0, relwidth=1, relheight=1)
+        shield.lift()
         frame = tk.Frame(
-            self.root,
+            shield,
             bg=CARD,
             padx=38,
             pady=30,
@@ -1287,8 +1295,7 @@ class StudyOverlay:
             highlightthickness=1,
         )
         frame.place(relx=0.5, rely=0.5, anchor="center", width=720, height=500)
-        frame.lift()
-        self._break_frame = frame
+        self._break_frame = shield
 
         tk.Label(
             frame,
