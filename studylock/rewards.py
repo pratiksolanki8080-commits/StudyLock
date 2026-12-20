@@ -143,6 +143,7 @@ def show_completion_card(
     parking_lot: list[str] | None = None,
     reason_tag: str = "",
     enable_recall: bool = False,
+    phone_breaches: int = 0,
 ) -> None:
     recall_file = None
     if held and enable_recall:
@@ -203,8 +204,9 @@ def show_completion_card(
         bg=CARD,
     ).pack(pady=(0, 10))
 
+    phone_part = f"  ·  {phone_breaches} phone alerts" if phone_breaches > 0 else ""
     summary = (
-        f"{minutes} min protected  ·  {urge_count} urges noticed  ·  "
+        f"{minutes} min protected  ·  {urge_count} urges noticed{phone_part}  ·  "
         f"Weekly total: {stats.get('weekly_minutes', minutes)} min"
     )
     tk.Label(card, text=summary, font=("Segoe UI", 11), fg=MUTED, bg=CARD).pack(pady=(0, 8))
