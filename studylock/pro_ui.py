@@ -70,6 +70,11 @@ def _lines(value: str) -> list[str]:
     return out
 
 
+def _profile_requires_phone_scan(profile: str) -> bool:
+    """Only Exam Crunch makes companion pairing a mandatory precondition."""
+    return profile == "crunch"
+
+
 class StudyLockDesktopApp:
     """Modern, navigable desktop setup. The existing session engine remains the source of enforcement."""
 
@@ -382,8 +387,8 @@ class StudyLockDesktopApp:
         self._switch(c, "android_voice_alarm", "Speak the accountability reminder", True)
         self._switch(c, "android_vibration_alarm", "Use strong escalating vibration", True)
         self._entry(c, "android_alarm_interval", "REMINDER INTERVAL (SECONDS)", "5")
-        self._entry(c, "android_phrase_one", "VOICE LINE 1", "he is cheating.")
-        self._entry(c, "android_phrase_two", "VOICE LINE 2", "he is cheating with his future.")
+        self._entry(c, "android_phrase_one", "VOICE LINE 1", "Return to StudyLock.")
+        self._entry(c, "android_phrase_two", "VOICE LINE 2", "Your focus session is still running. Return to StudyLock.")
         self._textbox(c, "android_blocked_packages", "EXTRA PACKAGES FOR THE OPTIONAL ADB BRIDGE", "", 72, "The native APK already alerts on any foreground app change; this field only extends the separate legacy ADB block list.")
         adb = self._card(phone, "Optional ADB bridge", "For users who already have Android debugging enabled. Not required for the native APK.")
         self._switch(adb, "enable_adb_block", "Enable legacy ADB app blocking", False)
@@ -434,6 +439,8 @@ class StudyLockDesktopApp:
 
     def _set_profile(self, key: str) -> None:
         self.profile_var.set(key)
+        if "require_phone_lock" in self._vars:
+            self._vars["require_phone_lock"].set(_profile_requires_phone_scan(key))
         if hasattr(self, "profile_metric"):
             self.profile_metric.configure(text={"gentle": "Gentle Flow", "deep": "Deep Lock", "crunch": "Exam Crunch"}.get(key, key))
         for name, button in self.profile_buttons.items():
@@ -441,7 +448,6 @@ class StudyLockDesktopApp:
         if key == "gentle":
             self._set_duration("flowtime")
             if "strict_allowlist" in self._vars: self._vars["strict_allowlist"].set(False)
-            if "require_phone_lock" in self._vars: self._vars["require_phone_lock"].set(False)
             if "pause_on_phone_breach" in self._vars: self._vars["pause_on_phone_breach"].set(True)
         elif key == "deep":
             self._set_duration("90")
@@ -450,7 +456,6 @@ class StudyLockDesktopApp:
         else:
             self._set_duration("90")
             if "enable_phone_lock" in self._vars: self._vars["enable_phone_lock"].set(True)
-            if "require_phone_lock" in self._vars: self._vars["require_phone_lock"].set(True)
             if "pause_on_phone_breach" in self._vars: self._vars["pause_on_phone_breach"].set(True)
             for setting in ("ban_adult", "family_dns", "safe_search", "block_vpn", "strict_allowlist"):
                 if setting in self._vars: self._vars[setting].set(True)
@@ -562,8 +567,8 @@ class StudyLockDesktopApp:
                 "voice_alarm": yes("android_voice_alarm", True),
                 "vibration_alarm": yes("android_vibration_alarm", True),
                 "repeat_seconds": alarm_interval,
-                "phrase_one": text("android_phrase_one") or "he is cheating.",
-                "phrase_two": text("android_phrase_two") or "he is cheating with his future.",
+                "phrase_one": text("android_phrase_one") or "Return to StudyLock.",
+                "phrase_two": text("android_phrase_two") or "Your focus session is still running. Return to StudyLock.",
                 "extra_packages": area("android_blocked_packages"),
             }
             session = {
