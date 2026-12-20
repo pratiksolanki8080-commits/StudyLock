@@ -246,7 +246,7 @@ class StudyLockDesktopApp:
         row.pack(fill="x", pady=(0, 12))
         for title, value, subtitle in [
             ("THIS WEEK", f"{int(stats.get('weekly_minutes', 0)):,} min", "Protected focus time"),
-            ("DEFAULT MODE", "Deep Lock", "Customisable protection"),
+            ("ACTIVE PROFILE", "Deep Lock", "Customisable protection"),
             ("YOUR DATA", "On this PC", "No account required"),
         ]:
             tile = ctk.CTkFrame(row, fg_color=SURFACE, corner_radius=14, border_width=1, border_color=BORDER)
@@ -347,7 +347,7 @@ class StudyLockDesktopApp:
         self._entry(c, "android_alarm_interval", "REMINDER INTERVAL (SECONDS)", "5")
         self._entry(c, "android_phrase_one", "VOICE LINE 1", "he is cheating.")
         self._entry(c, "android_phrase_two", "VOICE LINE 2", "he is cheating with his future.")
-        self._textbox(c, "android_blocked_packages", "OPTIONAL EXTRA APP PACKAGE NAMES", "", 72, "Usage access is required to detect app switching. The app does not force-close other apps unless the device is provisioned in kiosk/device-owner mode.")
+        self._textbox(c, "android_blocked_packages", "EXTRA PACKAGES FOR THE OPTIONAL ADB BRIDGE", "", 72, "The native APK already alerts on any foreground app change; this field only extends the separate legacy ADB block list.")
         adb = self._card(phone, "Optional ADB bridge", "For users who already have Android debugging enabled. Not required for the native APK.")
         self._switch(adb, "enable_adb_block", "Enable legacy ADB app blocking", False)
         self._entry(adb, "adb_wireless_addr", "WIRELESS ADB IP:PORT (LEAVE BLANK FOR USB)", "")
