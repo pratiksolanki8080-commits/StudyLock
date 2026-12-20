@@ -265,7 +265,7 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
                 minutes=minutes,
                 held=held,
                 phone_breaches=phone_breaches,
-                started_at=float(session.get("start_unix") or time.time()),
+                started_at=float(session.get("created") or session.get("start_unix") or time.time()),
             )
         except Exception:
             # Session cleanup and the completion flow must still run if local analytics fail.
