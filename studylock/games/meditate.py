@@ -5,13 +5,13 @@ import tkinter as tk
 
 from studylock.sounds import play_loop, stop_sounds
 
-BG = "#0E1014"
-CARD = "#161920"
-INPUT = "#1E222B"
+BG = "#0A100D"
+CARD = "#121D17"
+INPUT = "#0D1712"
 FG = "#EAE6DF"
 MUTED = "#9AA0A6"
-SAGE = "#81B29A"
-AMBER = "#D4A373"
+SAGE = "#A7C5A5"
+AMBER = "#E0B05C"
 
 
 def render_meditation(body, end_at, state, open_spotify, clear_body, show_menu, guided_fn) -> None:
