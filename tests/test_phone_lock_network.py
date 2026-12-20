@@ -138,6 +138,27 @@ class NetworkRestoreTests(unittest.TestCase):
             )
             self.assertFalse(backup.exists())
 
+    def test_failed_dns_restore_keeps_original_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backup = Path(temp_dir) / "dns_backup.json"
+            backup.write_text(
+                json.dumps(
+                    {
+                        "mode": "per_adapter_restore",
+                        "interfaces": ["Wi-Fi"],
+                        "adapters": {"Wi-Fi": {"mode": "dhcp", "servers": []}},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(network, "DNS_BACKUP", backup):
+                with patch.object(network, "_run", return_value=(1, "Access is denied")) as run:
+                    network.restore_dns_to_normal()
+
+            self.assertTrue(backup.exists())
+            run.assert_called_once()
+
+
 
 if __name__ == "__main__":
     unittest.main()
