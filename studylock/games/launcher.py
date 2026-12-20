@@ -334,6 +334,8 @@ def open_game_launcher(break_minutes: int = 8) -> None:
             ("Pong", "COORDINATION", "Read the bounce and keep the rally going.", G._game_pong),
             ("Clicker", "QUICK BURST", "A tiny score chase for a brief reset.", G._game_clicker),
             ("Mini Chess", "DEEP THINKING", "Play a compact tactical board.", G._game_minichess),
+            ("Minesweeper", "LOGIC", "Read the clues, mark mines and clear the grid.", G._game_minesweeper),
+            ("Word Sprint", "WORD PUZZLE", "Solve a five-letter word in six tries.", G._game_wordle),
         ]
 
         def run(fn, name: str) -> None:
