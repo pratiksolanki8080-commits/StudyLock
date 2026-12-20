@@ -144,13 +144,23 @@ def snapshot_proxy() -> None:
 
 
 def restore_proxy_from_snapshot() -> None:
-    """Restore exact proxy registry values from snapshot, or disable if none."""
-    data = {"ProxyEnable": 0, "ProxyServer": "", "ProxyOverride": ""}
-    if PROXY_BACKUP.exists():
-        try:
-            data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+    """Restore the user's proxy only when StudyLock has a valid pre-session snapshot."""
+    if not PROXY_BACKUP.exists():
+        return
+
+    try:
+        data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return
+        enabled = int(data["ProxyEnable"])
+        server = str(data["ProxyServer"])
+        override = str(data["ProxyOverride"])
+        if enabled not in (0, 1):
+            return
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        # A corrupt snapshot is not permission to overwrite unknown user settings.
+        return
+
     try:
         import winreg
 
@@ -160,16 +170,19 @@ def restore_proxy_from_snapshot() -> None:
             0,
             winreg.KEY_SET_VALUE,
         )
-        winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, int(data.get("ProxyEnable", 0)))
-        winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, str(data.get("ProxyServer", "")))
-        winreg.SetValueEx(key, "ProxyOverride", 0, winreg.REG_SZ, str(data.get("ProxyOverride", "")))
-        winreg.CloseKey(key)
+        try:
+            winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, enabled)
+            winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, server)
+            winreg.SetValueEx(key, "ProxyOverride", 0, winreg.REG_SZ, override)
+        finally:
+            winreg.CloseKey(key)
     except Exception:
-        set_system_proxy(False, snapshot=False)
+        # Keep the snapshot so restoration can be retried; never disable an unknown proxy.
+        return
+
     try:
-        if PROXY_BACKUP.exists():
-            PROXY_BACKUP.unlink()
-    except Exception:
+        PROXY_BACKUP.unlink()
+    except OSError:
         pass
 
 
@@ -225,33 +238,38 @@ def apply_family_dns() -> tuple[bool, str]:
 
 
 def restore_dns_to_normal() -> None:
-    """Restore each adapter's original DNS (custom static servers or DHCP)."""
-    names = _interface_names()
-    adapters: dict[str, dict] = {}
-    if DNS_BACKUP.exists():
-        try:
-            data = json.loads(DNS_BACKUP.read_text(encoding="utf-8"))
-            for n in data.get("interfaces") or []:
-                if n not in names:
-                    names.append(n)
-            if isinstance(data.get("adapters"), dict):
-                adapters = data["adapters"]
-        except Exception:
-            pass
+    """Restore only adapters whose original DNS settings were captured by StudyLock."""
+    if not DNS_BACKUP.exists():
+        return
+
+    try:
+        data = json.loads(DNS_BACKUP.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return
+        names = data.get("interfaces")
+        adapters = data.get("adapters")
+        if not isinstance(names, list) or not isinstance(adapters, dict):
+            return
+        names = [str(name) for name in names if str(name).strip()]
+        if any(name not in adapters or not isinstance(adapters[name], dict) for name in names):
+            return
+    except (OSError, TypeError, json.JSONDecodeError):
+        # A corrupt or incomplete snapshot must not reset adapters to DHCP.
+        return
+
     for name in names:
-        prev = adapters.get(name) or {"mode": "dhcp", "servers": []}
+        prev = adapters[name]
         servers = prev.get("servers") or []
         if prev.get("mode") == "static" and servers:
             _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", servers[0], "primary"])
             for idx, ip in enumerate(servers[1:], start=2):
-                _run(["netsh", "interface", "ip", "add", f"name={name}", ip, f"index={idx}"])
+                _run(["netsh", "interface", "ip", "add", "dns", f"name={name}", ip, f"index={idx}"])
         else:
             _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "dhcp"])
     _run(["ipconfig", "/flushdns"])
     try:
-        if DNS_BACKUP.exists():
-            DNS_BACKUP.unlink()
-    except Exception:
+        DNS_BACKUP.unlink()
+    except OSError:
         pass
 
 
