@@ -545,3 +545,249 @@ def _game_minichess(win: tk.Toplevel) -> None:
             row.append(lb)
         labels.append(row)
     redraw()
+
+
+def _game_minesweeper(win: tk.Toplevel) -> None:
+    """Compact 8x8 Minesweeper with first-click safety, flags and flood reveal."""
+    win.title("Minesweeper")
+    win.geometry("520x590")
+    win.configure(bg="#0A100D")
+    size, mine_count = 8, 10
+    palette = ["", "#A7C5A5", "#7FB2A0", "#E0B05C", "#6D8C7A", "#D27064", "#5D9C97", "#F2F0E9", "#F2F0E9"]
+
+    header = tk.Frame(win, bg="#0A100D")
+    header.pack(fill="x", padx=18, pady=(18, 8))
+    status = tk.Label(header, text="Find the 10 hidden mines.", bg="#0A100D", fg="#F2F0E9", font=("Segoe UI", 12, "bold"))
+    status.pack(side="left")
+    counter = tk.Label(header, text="", bg="#0A100D", fg="#E0B05C", font=("Consolas", 12, "bold"))
+    counter.pack(side="right")
+
+    board: list[list[bool]] = []
+    numbers: list[list[int]] = []
+    revealed: list[list[bool]] = []
+    flags: list[list[bool]] = []
+    buttons: list[list[tk.Button]] = []
+    started = {"value": False}
+    ended = {"value": False}
+    revealed_count = {"value": 0}
+
+    instructions = tk.Label(win, text="Left click: reveal   ·   Right click: flag", bg="#0A100D", fg="#A1ADA3", font=("Segoe UI", 9))
+    instructions.pack(pady=(0, 10))
+
+    grid = tk.Frame(win, bg="#29392E", padx=3, pady=3)
+    grid.pack(padx=16, pady=4)
+
+    for row in range(size):
+        button_row = []
+        for col in range(size):
+            button = tk.Button(
+                grid, text="", width=4, height=2, font=("Segoe UI", 11, "bold"),
+                bg="#17251D", fg="#F2F0E9", activebackground="#29392E",
+                relief="flat", bd=0,
+            )
+            button.grid(row=row, column=col, padx=2, pady=2, sticky="nsew")
+            button.bind("<Button-1>", lambda event, r=row, c=col: reveal(r, c))
+            button.bind("<Button-3>", lambda event, r=row, c=col: toggle_flag(r, c))
+            button_row.append(button)
+        buttons.append(button_row)
+
+    def neighbours(row: int, col: int):
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                if dr == 0 and dc == 0:
+                    continue
+                rr, cc = row + dr, col + dc
+                if 0 <= rr < size and 0 <= cc < size:
+                    yield rr, cc
+
+    def place_mines(safe_row: int, safe_col: int) -> None:
+        candidates = [(r, c) for r in range(size) for c in range(size) if (r, c) != (safe_row, safe_col)]
+        for row, col in random.sample(candidates, mine_count):
+            board[row][col] = True
+        for row in range(size):
+            for col in range(size):
+                numbers[row][col] = sum(1 for rr, cc in neighbours(row, col) if board[rr][cc])
+
+    def update_counter() -> None:
+        counter.config(text=f"⚑ {sum(sum(1 for x in row if x) for row in flags):02d} / {mine_count:02d}")
+
+    def render() -> None:
+        for row in range(size):
+            for col in range(size):
+                btn = buttons[row][col]
+                if revealed[row][col]:
+                    if board[row][col]:
+                        btn.config(text="✹", bg="#C75F55", fg="#0A100D", state="disabled")
+                    else:
+                        n = numbers[row][col]
+                        btn.config(
+                            text=str(n) if n else "",
+                            bg="#29392E",
+                            fg=palette[min(n, len(palette) - 1)] if n else "#A1ADA3",
+                            state="disabled",
+                        )
+                elif flags[row][col]:
+                    btn.config(text="⚑", bg="#365C40", fg="#E0B05C")
+                else:
+                    btn.config(text="", bg="#17251D", fg="#F2F0E9", state="normal")
+        update_counter()
+
+    def finish(won: bool) -> None:
+        ended["value"] = True
+        for row in range(size):
+            for col in range(size):
+                if board[row][col]:
+                    revealed[row][col] = True
+        render()
+        status.config(
+            text="Board cleared. Nicely done." if won else "Mine hit. Take the next round.",
+            fg="#A7C5A5" if won else "#D27064",
+        )
+        for row in range(size):
+            for col in range(size):
+                buttons[row][col].config(state="disabled")
+
+    def reveal(row: int, col: int) -> None:
+        if ended["value"] or flags[row][col] or revealed[row][col]:
+            return
+        if not started["value"]:
+            started["value"] = True
+            place_mines(row, col)
+        if board[row][col]:
+            revealed[row][col] = True
+            finish(False)
+            return
+        stack = [(row, col)]
+        while stack:
+            rr, cc = stack.pop()
+            if revealed[rr][cc] or flags[rr][cc] or board[rr][cc]:
+                continue
+            revealed[rr][cc] = True
+            revealed_count["value"] += 1
+            if numbers[rr][cc] == 0:
+                stack.extend(neighbours(rr, cc))
+        render()
+        if revealed_count["value"] == size * size - mine_count:
+            finish(True)
+
+    def toggle_flag(row: int, col: int) -> None:
+        if ended["value"] or revealed[row][col]:
+            return
+        flags[row][col] = not flags[row][col]
+        render()
+
+    def reset() -> None:
+        board[:] = [[False] * size for _ in range(size)]
+        numbers[:] = [[0] * size for _ in range(size)]
+        revealed[:] = [[False] * size for _ in range(size)]
+        flags[:] = [[False] * size for _ in range(size)]
+        started["value"] = False
+        ended["value"] = False
+        revealed_count["value"] = 0
+        status.config(text="Find the 10 hidden mines.", fg="#F2F0E9")
+        render()
+
+    footer = tk.Frame(win, bg="#0A100D")
+    footer.pack(fill="x", padx=18, pady=16)
+    tk.Button(
+        footer, text="New board", command=reset, bg="#A7C5A5", fg="#0A100D",
+        activebackground="#7FA982", relief="flat", font=("Segoe UI", 10, "bold"),
+        padx=18, pady=8,
+    ).pack(side="right")
+    reset()
+
+
+def _game_wordle(win: tk.Toplevel) -> None:
+    """Six-guess five-letter word puzzle with proper duplicate-letter scoring."""
+    win.title("Word Sprint")
+    win.geometry("480x620")
+    win.configure(bg="#0A100D")
+    answers = [
+        "focus", "learn", "build", "brain", "clear", "habit", "think",
+        "write", "plant", "study", "light", "calmly", "shift", "dream",
+        "solve", "quiet", "craft", "drive", "skill", "trust",
+    ]
+    answers = [word for word in answers if len(word) == 5]
+    answer = random.choice(answers)
+    guesses: list[str] = []
+    finished = {"value": False}
+
+    tk.Label(win, text="WORD SPRINT", bg="#0A100D", fg="#E0B05C", font=("Segoe UI", 9, "bold")).pack(pady=(18, 4))
+    tk.Label(win, text="Six tries. Five letters.", bg="#0A100D", fg="#F2F0E9", font=("Segoe UI", 23, "bold")).pack()
+    tk.Label(win, text="Green is correct · Gold is in the word · Grey is not in the word", bg="#0A100D", fg="#A1ADA3", font=("Segoe UI", 9)).pack(pady=(6, 16))
+
+    board = tk.Frame(win, bg="#0A100D")
+    board.pack(pady=4)
+    rows: list[list[tk.Label]] = []
+    for row in range(6):
+        label_row = []
+        for col in range(5):
+            cell = tk.Label(
+                board, text="", width=3, height=1, bg="#17251D", fg="#F2F0E9",
+                font=("Segoe UI", 17, "bold"), relief="solid", bd=1,
+                highlightthickness=1, highlightbackground="#29392E",
+            )
+            cell.grid(row=row, column=col, padx=4, pady=4, ipadx=2, ipady=9)
+            label_row.append(cell)
+        rows.append(label_row)
+
+    message = tk.Label(win, text="Enter any five-letter word.", bg="#0A100D", fg="#A1ADA3", font=("Segoe UI", 10))
+    message.pack(pady=(12, 8))
+    entry = tk.Entry(
+        win, width=12, justify="center", bg="#17251D", fg="#F2F0E9",
+        insertbackground="#F2F0E9", relief="flat", font=("Consolas", 18, "bold"),
+    )
+    entry.pack(ipady=9)
+    entry.focus_set()
+
+    def score_guess(guess: str) -> list[str]:
+        result = ["#34483A"] * 5
+        remaining: dict[str, int] = {}
+        for index, letter in enumerate(answer):
+            if guess[index] == letter:
+                result[index] = "#365C40"
+            else:
+                remaining[letter] = remaining.get(letter, 0) + 1
+        for index, letter in enumerate(guess):
+            if result[index] == "#365C40":
+                continue
+            if remaining.get(letter, 0) > 0:
+                result[index] = "#B9813F"
+                remaining[letter] -= 1
+        return result
+
+    def submit(_event=None) -> None:
+        if finished["value"]:
+            return
+        guess = entry.get().strip().lower()
+        if len(guess) != 5 or not guess.isalpha():
+            message.config(text="Enter exactly five letters.", fg="#D27064")
+            return
+        row = len(guesses)
+        guesses.append(guess)
+        colors = score_guess(guess)
+        for col, letter in enumerate(guess):
+            rows[row][col].config(text=letter.upper(), bg=colors[col])
+        entry.delete(0, "end")
+        if guess == answer:
+            finished["value"] = True
+            message.config(text=f"Correct — solved in {len(guesses)} {'try' if len(guesses) == 1 else 'tries'}.", fg="#A7C5A5")
+            entry.config(state="disabled")
+        elif len(guesses) >= 6:
+            finished["value"] = True
+            message.config(text=f"Out of tries. The word was {answer.upper()}.", fg="#D27064")
+            entry.config(state="disabled")
+        else:
+            message.config(text=f"{6 - len(guesses)} tries remaining.", fg="#A1ADA3")
+
+    entry.bind("<Return>", submit)
+    tk.Button(
+        win, text="Submit word", command=submit, bg="#A7C5A5", fg="#0A100D",
+        activebackground="#7FA982", relief="flat", font=("Segoe UI", 10, "bold"),
+        padx=20, pady=8,
+    ).pack(pady=12)
+    tk.Button(
+        win, text="Close puzzle", command=win.destroy, bg="#17251D", fg="#F2F0E9",
+        activebackground="#29392E", relief="flat", font=("Segoe UI", 9),
+        padx=16, pady=6,
+    ).pack(pady=(0, 14))
