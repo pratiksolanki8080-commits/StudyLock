@@ -336,6 +336,25 @@ def weekly_summary(day: dt.date | None = None) -> dict[str, Any]:
     }
 
 
+def pending_review_days(today: dt.date | None = None) -> list[dt.date]:
+    """Return older study days that have goals/check-ins but no saved end-of-day review."""
+    current = today or dt.date.today()
+    data = _read_data()
+    pending: list[dt.date] = []
+    for key, plan in data.get("days", {}).items():
+        if not isinstance(plan, dict) or not plan.get("checkin_at") or plan.get("reviewed_at"):
+            continue
+        if plan.get("checkin_skipped") and not plan.get("goals"):
+            continue
+        try:
+            day = dt.date.fromisoformat(str(key))
+        except ValueError:
+            continue
+        if day < current:
+            pending.append(day)
+    return sorted(pending)
+
+
 def reminder_due(now: dt.datetime | None = None) -> str | None:
     """Return 'start' or 'end' when a configured weekly reminder is due."""
     current = now or dt.datetime.now()
