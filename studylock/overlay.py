@@ -115,6 +115,7 @@ class StudyOverlay:
         urge_gate_seconds: int = 90,
         blocked_keywords: list[str] | None = None,
         on_extend: Callable[[float, str], None] | None = None,
+        on_timer_sync: Callable[[float, float, str], None] | None = None,
         phone_lock=None,
         adb_blocker=None,
         require_phone_lock: bool = False,
@@ -129,6 +130,7 @@ class StudyOverlay:
         self.blocked_keywords = [k.lower().strip() for k in (blocked_keywords or []) if k.strip()]
         self.on_unlock = on_unlock
         self.on_extend = on_extend
+        self.on_timer_sync = on_timer_sync
         self.block_name = block_name or "Study block"
         self.if_then = if_then or ""
         self.stake_note = stake_note or ""
@@ -144,6 +146,7 @@ class StudyOverlay:
         self._skipped_phone_req = False
         self._last_phone_breach_count = 0
         self._last_tick_unix = time.time()
+        self._was_timer_frozen = False
 
         self.urge_count = 0
         self.parking_lot: list[str] = load_parking_lot()
@@ -1300,6 +1303,19 @@ class StudyOverlay:
                 self.start_unix += dt
             else:
                 self.end_unix += dt
+
+        # Persist on pause/resume edges and every 5 seconds while paused so --resume
+        # does not discard a long phone-breach pause after a PC restart.
+        should_persist_timer = (
+            timer_frozen != self._was_timer_frozen
+            or (timer_frozen and self._tick_n % 10 == 0)
+        )
+        if should_persist_timer and self.on_timer_sync is not None:
+            try:
+                self.on_timer_sync(self.start_unix, self.end_unix, self.mode)
+            except Exception:
+                pass
+        self._was_timer_frozen = timer_frozen
 
         self.phone_alert_lbl.config(text=alert_txt)
 
