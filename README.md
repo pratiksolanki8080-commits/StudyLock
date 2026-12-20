@@ -62,9 +62,9 @@ The Android project is in `android/`. The **Android companion APK** workflow bui
 3. Install the APK on your Android phone. Android may ask you to allow installation from the browser or file manager you used.
 4. Open StudyLock and grant **Usage Access**. Allow notifications so Android can show the ongoing monitoring notification.
 5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
-6. Tap **Start phone monitoring** in the APK. StudyLock automatically requests Android screen pinning at this point; follow the Android system prompt if it appears.
-6. Scan the QR code with the phone camera, open the browser page, then tap **Open Android companion**.
-7. Tap **Start phone monitoring** in the APK. Put the phone down.
+6. Scan the QR code with the phone camera and open the browser page.
+7. Tap **Open Android companion**.
+8. In the APK, tap **Start phone monitoring**. StudyLock then requests Android screen pinning automatically; follow the Android system prompt if it appears.
 
 ### Android accountability alerts
 
