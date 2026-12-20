@@ -27,6 +27,8 @@ The alarm repeats until the companion app returns to the foreground. The two def
 
 The app runs a user-started foreground service with a persistent notification. The special-use foreground service type is declared because the service provides user-visible focus-session monitoring and alerting.
 
+The app can ask Android to pin its Activity. Screen pinning makes app switching less convenient, but the owner can exit it using the phone's configured system gesture. When the PC reports the focus session ended, the companion asks Android to release the pin.
+
 It needs:
 - **Usage Access** to identify the foreground application.
 - **Notifications** to show monitoring status.
