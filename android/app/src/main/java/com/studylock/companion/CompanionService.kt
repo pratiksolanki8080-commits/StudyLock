@@ -201,6 +201,10 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                             }
                             return@execute
                         }
+                        if (!currentConfig.optBoolean("enabled", true)) {
+                            handler.post { stopSelf() }
+                            return@execute
+                        }
                     }
 
                     val foreground = currentForegroundPackage()
@@ -211,11 +215,13 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     }
 
                     if (foreground.isNotBlank() && foreground != packageName && !isSystemPackage(foreground)) {
-                        setReturnRequired(true)
-                        if (foreground != lastReportedExternal && enabled("app_switch_alarm", true)) {
-                            lastReportedExternal = foreground
-                            reportBreach("Another app opened: $foreground")
-                            handler.post { triggerAlarm() }
+                        if (enabled("app_switch_alarm", true)) {
+                            setReturnRequired(true)
+                            if (foreground != lastReportedExternal) {
+                                lastReportedExternal = foreground
+                                reportBreach("Another app opened: $foreground")
+                                handler.post { triggerAlarm() }
+                            }
                         }
                     } else if (foreground == packageName) {
                         setReturnRequired(false)
@@ -225,11 +231,12 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
 
                     // The screen may be off during normal focus standby. Keep that state
                     // connected unless the user first picked up the phone or left the app.
-                    if (!appVisible && !screenOff) {
+                    if (!appVisible && !screenOff && enabled("app_switch_alarm", true)) {
                         setReturnRequired(true)
                     }
-                    val visible = appVisible || (screenOff && !returnRequired)
-                    if (!visible && !screenOff && enabled("app_switch_alarm", true)) {
+                    val appSwitchEnabled = enabled("app_switch_alarm", true)
+                    val visible = appVisible || (screenOff && !returnRequired) || (!appSwitchEnabled && !returnRequired)
+                    if (!visible && !screenOff && appSwitchEnabled) {
                         handler.post { triggerAlarm() }
                     }
 
