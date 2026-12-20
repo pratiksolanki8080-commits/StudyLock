@@ -11,7 +11,6 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
-import pystray
 from PIL import Image, ImageDraw
 
 from studylock.adult_blocklist import ADULT_DOMAINS
@@ -124,7 +123,7 @@ class StudyLockDesktopApp:
         self._boxes: dict[str, ctk.CTkTextbox] = {}
         self._nav_buttons: dict[str, ctk.CTkButton] = {}
         self._pages: dict[str, ctk.CTkScrollableFrame] = {}
-        self._tray_icon: pystray.Icon | None = None
+        self._tray_icon: object | None = None
         self._tray_unavailable = False
 
         self._build_sidebar()
@@ -810,6 +809,10 @@ class StudyLockDesktopApp:
         if self._tray_icon is not None or self._tray_unavailable:
             return
         try:
+            # Import lazily so command-line tests and unsupported desktops do not
+            # require a graphical notification-area backend just to import StudyLock.
+            import pystray
+
             menu = pystray.Menu(
                 pystray.MenuItem("Open StudyLock", self._tray_open, default=True),
                 pystray.MenuItem("Quit StudyLock", self._tray_quit),
