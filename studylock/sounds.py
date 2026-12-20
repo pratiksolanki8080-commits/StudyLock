@@ -6,8 +6,12 @@ import random
 import struct
 import subprocess
 import tempfile
+import ctypes
+import webbrowser
 import wave
 from pathlib import Path
+
+from studylock.process_utils import hidden_subprocess_kwargs
 
 CACHE = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "StudyLock" / "sounds"
 
@@ -70,6 +74,7 @@ def pause_spotify_media(timeout: float = 6.0) -> bool:
             text=True,
             check=False,
             timeout=max(1.0, float(timeout)),
+            **hidden_subprocess_kwargs(),
         )
         return "PAUSED_SPOTIFY" in (result.stdout or "")
     except Exception:
@@ -101,6 +106,7 @@ def pause_media(only_if_playing: bool = True) -> None:
                 capture_output=True,
                 check=False,
                 timeout=4,
+                **hidden_subprocess_kwargs(),
             )
         except Exception:
             pass
@@ -126,6 +132,7 @@ def pause_media(only_if_playing: bool = True) -> None:
             capture_output=True,
             check=False,
             timeout=5,
+            **hidden_subprocess_kwargs(),
         )
     except Exception:
         pass
