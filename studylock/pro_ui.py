@@ -1510,14 +1510,15 @@ class StudyLockDesktopApp:
                 password_hash = hash_pw(password)
 
             schedule_short_breaks = yes("schedule_short_breaks", True)
-            break_interval_minutes = int(text("break_interval_minutes") or "30")
+            break_interval_minutes = int(text("break_interval_minutes") or "30") if schedule_short_breaks else 0
             break_duration_minutes = int(text("break_duration_minutes") or "5")
-            break_minutes = int(text("break_minutes") or "8")
-            if break_interval_minutes < 1 or break_interval_minutes > 240:
+            take_final_rest = yes("ultimate", True)
+            break_minutes = int(text("break_minutes") or "8") if take_final_rest else 0
+            if schedule_short_breaks and not 1 <= break_interval_minutes <= 240:
                 raise ValueError("Short breaks must be scheduled after 1–240 focus minutes.")
-            if break_duration_minutes < 1 or break_duration_minutes > 20:
+            if schedule_short_breaks and not 1 <= break_duration_minutes <= 20:
                 raise ValueError("A short protected break must be between 1 and 20 minutes.")
-            if yes("ultimate", True) and (break_minutes < 1 or break_minutes > 30):
+            if take_final_rest and not 1 <= break_minutes <= 30:
                 raise ValueError("Final protected rest must be between 1 and 30 minutes.")
             alarm_interval = int(text("android_alarm_interval") or "5")
             if alarm_interval < 3 or alarm_interval > 30:
@@ -1544,7 +1545,7 @@ class StudyLockDesktopApp:
                 "audio_preset": self.audio_preset,
                 "block_name": text("block_name") or "Study block",
                 "if_then": text("if_then"), "stake_note": text("stake_note"),
-                "ultimate": yes("ultimate", True), "enable_recall": yes("enable_recall", True),
+                "ultimate": take_final_rest, "enable_recall": yes("enable_recall", True),
                 "schedule_short_breaks": schedule_short_breaks,
                 "break_interval_minutes": break_interval_minutes if schedule_short_breaks else 0,
                 "break_duration_minutes": break_duration_minutes,
