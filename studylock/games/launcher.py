@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import math
+import os
 import subprocess
 import time
 import webbrowser
 import tkinter as tk
 
-from studylock.sounds import pause_media, play_loop, play_once, stop_sounds
+from studylock.sounds import pause_spotify_media, play_loop, play_once, stop_sounds
 
 SPOTIFY_FOCUS = "".join(["https://", "open.", "spotify", ".com/genre/0JQ5DJlgRkc0ujFHUshtpT"])
 SPOTIFY_URI = "spotify:search:lofi%20focus"
@@ -35,6 +36,7 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         "children": [],
         "meditation_cancel": None,
         "spotify_opened": False,
+        "spotify_native": False,
         "rest_active": False,
     }
 
@@ -69,8 +71,8 @@ def open_game_launcher(break_minutes: int = 8) -> None:
             except Exception:
                 pass
         stop_sounds()
-        if state.get("spotify_opened"):
-            pause_media(only_if_playing=True)
+        if state.get("spotify_native"):
+            pause_spotify_media()
         for w in list(state["children"]):
             try:
                 w.destroy()
@@ -84,10 +86,15 @@ def open_game_launcher(break_minutes: int = 8) -> None:
 
     def show_break_over() -> None:
         state["rest_active"] = False
+        spotify_pause_confirmed = False
+        if state.get("spotify_native"):
+            # The break ends on the first 500 ms timer tick after the deadline.
+            # Ask the native Spotify session to pause and wait for Windows' result.
+            spotify_pause_confirmed = pause_spotify_media()
+            # Avoid sending a second pause command when the completion screen closes.
+            state["spotify_native"] = False
         stop_sounds()
         play_once("bowl")
-        if state.get("spotify_opened"):
-            pause_media(only_if_playing=True)
         for w in list(state["children"]):
             try:
                 w.destroy()
@@ -100,7 +107,19 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         tk.Label(card, text="Break complete", font=("Segoe UI", 20, "bold"), fg=SAGE, bg=CARD).pack()
         tk.Label(
             card,
-            text="Memory consolidated and media stopped. Ready for your next block.",
+            text=(
+                "Spotify paused. Ready for your next block."
+                if spotify_pause_confirmed
+                else (
+                    "Break ended. Windows did not confirm a Spotify pause; check the player."
+                    if state.get("spotify_native")
+                    else (
+                        "Break ended. Spotify Web Player needs to be paused manually."
+                        if state.get("spotify_opened")
+                        else "Break complete. Ready for your next block."
+                    )
+                )
+            ),
             font=("Segoe UI", 11),
             fg=MUTED,
             bg=CARD,
@@ -305,7 +324,7 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         )
         card(
             "Music (Spotify)",
-            "Opens focus playlist — safely paused if playing when break ends",
+            "Opens Spotify so you can choose and play music. The desktop app is paused at break end; Web Player needs manual pause.",
             open_spotify,
         )
 
@@ -374,8 +393,15 @@ def open_game_launcher(break_minutes: int = 8) -> None:
     def open_spotify() -> None:
         state["spotify_opened"] = True
         try:
-            webbrowser.open(SPOTIFY_URI)
+            if os.name == "nt":
+                # Prefer the desktop client so Windows exposes a Spotify-specific
+                # media session that StudyLock can pause without touching other apps.
+                os.startfile(SPOTIFY_URI)
+                state["spotify_native"] = True
+            else:
+                webbrowser.open(SPOTIFY_URI)
         except Exception:
+            state["spotify_native"] = False
             webbrowser.open(SPOTIFY_FOCUS)
 
     show_menu()

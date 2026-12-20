@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import json
 import os
 import sys
@@ -17,6 +18,24 @@ from studylock.adult_blocklist import ADULT_DOMAINS
 from studylock.network import DEFAULT_VPN_PROCESSES, SAFESEARCH_HOST_LINES
 from studylock.overlay import hash_pw
 from studylock.session import load_review_queue, load_stats, record_review_result
+from studylock.daily_plan import (
+    DAY_NAMES,
+    add_daily_goal,
+    daily_summary,
+    get_daily_plan,
+    load_daily_sessions,
+    get_weekly_schedule,
+    mark_daily_checkin_skipped,
+    mark_weekly_schedule_prompted,
+    pending_review_days,
+    record_daily_session,
+    reminder_due,
+    save_daily_goals,
+    save_day_review,
+    save_weekly_schedule,
+    set_goal_completed,
+    weekly_summary,
+)
 from studylock.sounds import AUDIO_PRESETS
 
 APP_BG = "#0A100D"
@@ -125,6 +144,11 @@ class StudyLockDesktopApp:
         self._pages: dict[str, ctk.CTkScrollableFrame] = {}
         self._tray_icon: object | None = None
         self._tray_unavailable = False
+        self._daily_modal_open = False
+        self._daily_goal_host = None
+        self._daily_progress_label = None
+        self._daily_metric_labels: dict[str, ctk.CTkLabel] = {}
+        self._daily_task_widgets: dict[str, tuple[tk.BooleanVar, ctk.CTkCheckBox]] = {}
 
         self._build_sidebar()
         self._build_workspace()
@@ -132,6 +156,8 @@ class StudyLockDesktopApp:
         self.show_page("Home")
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         self.root.after(250, self._start_tray_icon)
+        self.root.after(700, self._handle_daily_prompts)
+        self.root.after(60_000, self._poll_daily_schedule)
 
     def _var(self, key: str, default):
         if key not in self._vars:
@@ -167,6 +193,7 @@ class StudyLockDesktopApp:
         ctk.CTkLabel(side, text="WORKSPACE", text_color="#718176", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=22, pady=(18, 8))
         for name, glyph, subtitle in [
             ("Home", "◈", "Overview"),
+            ("Daily plan", "☑", "Goals & accountability"),
             ("Focus", "◷", "Session setup"),
             ("Review plan", "✦", "Spaced recall"),
             ("Websites & apps", "⌘", "Distraction rules"),
@@ -324,6 +351,8 @@ class StudyLockDesktopApp:
                 self.profile_metric = value_label
             ctk.CTkLabel(tile, text=subtitle, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(2, 13))
 
+        self._build_daily_home_card(home)
+
         focus = self._card(
             home,
             "Set your timer",
@@ -440,6 +469,8 @@ class StudyLockDesktopApp:
         self._switch(adb, "enable_adb_block", "Enable legacy ADB app blocking", False)
         self._entry(adb, "adb_wireless_addr", "WIRELESS ADB IP:PORT (LEAVE BLANK FOR USB)", "")
 
+        self._build_daily_plan_page()
+
         review_page = self._new_page("Review plan")
         intro = self._card(
             review_page,
@@ -467,7 +498,7 @@ class StudyLockDesktopApp:
             try:
                 webbrowser.open(target.resolve().as_uri())
             except Exception as exc:
-                messagebox.showerror("StudyLock Review", f"Could not open the recall note.\\n\\n{exc}", parent=self.root)
+                messagebox.showerror("StudyLock Review", f"Could not open the recall note.\n\n{exc}", parent=self.root)
 
         def refresh_review_plan() -> None:
             for host in (due_host, upcoming_host):
@@ -625,6 +656,723 @@ class StudyLockDesktopApp:
                 reason = str(item.get("reason") or "Unspecified")
                 ctk.CTkLabel(line, text=reason, text_color=MUTED, font=("Segoe UI", 9), wraplength=760, justify="left").pack(anchor="w", padx=11, pady=(0, 8))
 
+    def _build_daily_home_card(self, parent) -> None:
+        card = self._card(
+            parent,
+            "Today's plan",
+            "Tick each task as you finish it. Your check-ins and study sessions are saved locally.",
+        )
+        metrics = ctk.CTkFrame(card, fg_color="transparent")
+        metrics.pack(fill="x", pady=(2, 10))
+        self._daily_metric_labels = {}
+        for key, caption in (
+            ("minutes", "FOCUS TODAY"),
+            ("sessions", "SESSIONS"),
+            ("goals", "TASKS DONE"),
+        ):
+            tile = ctk.CTkFrame(metrics, fg_color=INPUT, corner_radius=10)
+            tile.pack(side="left", expand=True, fill="x", padx=(0, 8))
+            ctk.CTkLabel(tile, text=caption, text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=11, pady=(9, 2))
+            value = ctk.CTkLabel(tile, text="0", text_color=TEXT, font=("Segoe UI", 17, "bold"))
+            value.pack(anchor="w", padx=11, pady=(0, 9))
+            self._daily_metric_labels[key] = value
+
+        self._daily_progress_label = ctk.CTkLabel(
+            card, text="", text_color=MUTED, font=("Segoe UI", 9)
+        )
+        self._daily_progress_label.pack(anchor="w", pady=(0, 6))
+        self._daily_goal_host = ctk.CTkFrame(card, fg_color="transparent")
+        self._daily_goal_host.pack(fill="x")
+
+        add_row = ctk.CTkFrame(card, fg_color="transparent")
+        add_row.pack(fill="x", pady=(8, 0))
+        self.daily_goal_entry = ctk.CTkEntry(
+            add_row,
+            height=36,
+            fg_color=INPUT,
+            border_color=BORDER,
+            text_color=TEXT,
+            placeholder_text="Add a specific task for today…",
+        )
+        self.daily_goal_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.daily_goal_entry.bind("<Return>", lambda _event: self._add_daily_goal_from_home())
+        ctk.CTkButton(
+            add_row,
+            text="＋ Add task",
+            width=108,
+            height=36,
+            fg_color=SAGE_DARK,
+            hover_color="#2A4934",
+            text_color=TEXT,
+            command=self._add_daily_goal_from_home,
+        ).pack(side="right")
+
+        action_row = ctk.CTkFrame(card, fg_color="transparent")
+        action_row.pack(fill="x", pady=(10, 0))
+        ctk.CTkButton(
+            action_row,
+            text="Edit today's plan",
+            height=32,
+            fg_color=SURFACE_2,
+            hover_color="#2A4934",
+            text_color=TEXT,
+            command=self._open_daily_checkin,
+        ).pack(side="left", padx=(0, 7))
+        ctk.CTkButton(
+            action_row,
+            text="Review my day",
+            height=32,
+            fg_color=INPUT,
+            hover_color="#2A4934",
+            text_color=SAGE,
+            command=lambda: self._open_day_review(manual=True),
+        ).pack(side="left")
+        self._refresh_daily_dashboard()
+
+    def _refresh_daily_dashboard(self) -> None:
+        if self._daily_goal_host is None:
+            return
+        try:
+            summary = daily_summary()
+            weekly = weekly_summary()
+            self._daily_metric_labels["minutes"].configure(
+                text=f"{summary['focus_minutes'] // 60}h {summary['focus_minutes'] % 60:02d}m"
+                if summary["focus_minutes"] >= 60 else f"{summary['focus_minutes']} min"
+            )
+            self._daily_metric_labels["sessions"].configure(text=str(summary["sessions"]))
+            self._daily_metric_labels["goals"].configure(
+                text=f"{summary['goals_completed']}/{summary['goals_total']}"
+            )
+            if self._daily_progress_label is not None:
+                self._daily_progress_label.configure(
+                    text=(
+                        f"This week: {weekly['focus_minutes'] // 60}h {weekly['focus_minutes'] % 60:02d}m "
+                        f"across {weekly['sessions']} sessions"
+                    )
+                )
+            for child in self._daily_goal_host.winfo_children():
+                child.destroy()
+            self._daily_task_widgets.clear()
+            goals = summary["goals"]
+            if not goals:
+                ctk.CTkLabel(
+                    self._daily_goal_host,
+                    text="No priorities yet. Add one small, finishable task above or plan your day.",
+                    text_color=MUTED,
+                    font=("Segoe UI", 10),
+                    wraplength=760,
+                    justify="left",
+                ).pack(anchor="w", pady=5)
+            for item in goals:
+                self._render_daily_goal(self._daily_goal_host, item)
+        except Exception:
+            # A dashboard refresh must never prevent the focus UI from opening.
+            pass
+
+    def _render_daily_goal(self, parent, item: dict) -> None:
+        goal_id = str(item.get("id") or "")
+        completed = bool(item.get("completed", False))
+        var = tk.BooleanVar(value=completed)
+        row = ctk.CTkFrame(parent, fg_color=INPUT, corner_radius=9)
+        row.pack(fill="x", pady=3)
+        checkbox = ctk.CTkCheckBox(
+            row,
+            text=str(item.get("text") or "Study task"),
+            variable=var,
+            height=34,
+            text_color=SAGE if completed else TEXT,
+            fg_color=SAGE_DARK,
+            hover_color="#2A4934",
+            checkmark_color="#EAF1E8",
+            font=("Segoe UI", 10, "bold" if completed else "normal"),
+            command=lambda gid=goal_id, v=var, w=None: self._toggle_daily_goal(gid, v, w),
+        )
+        checkbox.pack(side="left", fill="x", expand=True, padx=11, pady=7)
+        # The callback is bound after the widget exists so the label can turn sage
+        # immediately when its circle is checked.
+        checkbox.configure(command=lambda gid=goal_id, v=var, w=checkbox: self._toggle_daily_goal(gid, v, w))
+        self._daily_task_widgets[goal_id] = (var, checkbox)
+
+    def _toggle_daily_goal(
+        self,
+        goal_id: str,
+        value: tk.BooleanVar,
+        widget,
+        day: dt.date | None = None,
+    ) -> None:
+        completed = bool(value.get())
+        saved = set_goal_completed(goal_id, completed, day=day)
+        if saved is not None and widget is not None:
+            widget.configure(
+                text_color=SAGE if completed else TEXT,
+                font=("Segoe UI", 10, "bold" if completed else "normal"),
+            )
+        self._refresh_daily_dashboard()
+
+    def _add_daily_goal_from_home(self) -> None:
+        text = self.daily_goal_entry.get().strip()
+        if not text:
+            return
+        try:
+            item = add_daily_goal(text)
+            if item is not None:
+                self.daily_goal_entry.delete(0, "end")
+                self._refresh_daily_dashboard()
+        except ValueError as exc:
+            messagebox.showwarning("StudyLock · Daily plan", str(exc), parent=self.root)
+
+    def _build_daily_plan_page(self) -> None:
+        page = self._new_page("Daily plan")
+        schedule = get_weekly_schedule()
+        card = self._card(
+            page,
+            "Your weekly study window",
+            "Set the days and times you intend to study. StudyLock reminds you to plan and review; it never starts a focus lock automatically.",
+        )
+        self._switch(
+            card,
+            "daily_schedule_enabled",
+            "Enable weekly start and end-of-day reminders",
+            bool(schedule["enabled"]),
+        )
+        ctk.CTkLabel(card, text="STUDY DAYS", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(12, 5))
+        days_grid = ctk.CTkFrame(card, fg_color="transparent")
+        days_grid.pack(fill="x")
+        self._daily_weekday_vars: dict[int, tk.BooleanVar] = {}
+        for index, day_name in enumerate(DAY_NAMES):
+            var = self._var(f"daily_schedule_day_{index}", index in schedule["days"])
+            self._daily_weekday_vars[index] = var
+            ctk.CTkCheckBox(
+                days_grid,
+                text=day_name[:3],
+                variable=var,
+                text_color=TEXT,
+                fg_color=SAGE_DARK,
+                hover_color="#2A4934",
+                font=("Segoe UI", 10, "bold"),
+            ).grid(row=index // 4, column=index % 4, sticky="w", padx=(0, 15), pady=5)
+
+        time_row = ctk.CTkFrame(card, fg_color="transparent")
+        time_row.pack(fill="x", pady=(8, 0))
+        left = ctk.CTkFrame(time_row, fg_color="transparent")
+        left.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        right = ctk.CTkFrame(time_row, fg_color="transparent")
+        right.pack(side="left", fill="x", expand=True)
+        self._entry(left, "daily_start_time", "STUDY DAY START (24-HOUR)", schedule["start_time"])
+        self._entry(right, "daily_end_time", "STUDY DAY END (24-HOUR)", schedule["end_time"])
+        self.daily_start_time_entry = self._entries["daily_start_time"]
+        self.daily_end_time_entry = self._entries["daily_end_time"]
+        ctk.CTkButton(
+            card,
+            text="SAVE WEEKLY SCHEDULE",
+            height=40,
+            fg_color=SAGE,
+            hover_color="#8DB58F",
+            text_color="#0B140E",
+            font=("Segoe UI", 10, "bold"),
+            command=self._save_daily_schedule,
+        ).pack(anchor="w", pady=(12, 0))
+
+        today_card = self._card(
+            page,
+            "Today's accountability",
+            "Your tasks, completion marks, study sessions, and reflection stay on this PC.",
+        )
+        self.daily_accountability_summary = ctk.CTkLabel(
+            today_card, text="", text_color=MUTED, font=("Segoe UI", 10), justify="left",
+            wraplength=800,
+        )
+        self.daily_accountability_summary.pack(anchor="w", pady=(4, 8))
+        session_card = self._card(page, "Today's focus sessions", "Start and end times are logged locally when each session finishes.")
+        self.daily_session_host = ctk.CTkFrame(session_card, fg_color="transparent")
+        self.daily_session_host.pack(fill="x")
+        buttons = ctk.CTkFrame(today_card, fg_color="transparent")
+        buttons.pack(anchor="w")
+        ctk.CTkButton(
+            buttons, text="Edit today's goals", height=34, fg_color=SAGE_DARK,
+            hover_color="#2A4934", text_color=TEXT, command=self._open_daily_checkin,
+        ).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(
+            buttons, text="Complete end-of-day review", height=34, fg_color=INPUT,
+            hover_color="#2A4934", text_color=SAGE,
+            command=lambda: self._open_day_review(manual=True),
+        ).pack(side="left")
+        self._refresh_daily_plan_page()
+
+    def _refresh_daily_plan_page(self) -> None:
+        if not hasattr(self, "daily_accountability_summary"):
+            return
+        plan = get_daily_plan()
+        summary = daily_summary()
+        goals = plan.get("goals", [])
+        completed = sum(1 for item in goals if item.get("completed"))
+        text = (
+            f"Today: {completed}/{len(goals)} tasks completed\n"
+            f"Focused time: {summary['focus_minutes']} minutes across {summary['sessions']} sessions\n"
+            f"Accountability partner: {plan.get('accountability_partner') or 'Not set'}\n"
+            f"If a goal slips: {plan.get('missed_goal_plan') or 'No fallback plan written yet.'}"
+        )
+        self.daily_accountability_summary.configure(text=text)
+        for child in self.daily_session_host.winfo_children():
+            child.destroy()
+        sessions = load_daily_sessions()
+        if not sessions:
+            ctk.CTkLabel(
+                self.daily_session_host,
+                text="No focus sessions have been recorded today yet.",
+                text_color=MUTED,
+                font=("Segoe UI", 10),
+            ).pack(anchor="w", pady=5)
+        for item in sessions[:12]:
+            start = str(item.get("started_at") or "")
+            end = str(item.get("ended_at") or "")
+            try:
+                start_label = dt.datetime.fromisoformat(start).strftime("%H:%M")
+                end_label = dt.datetime.fromisoformat(end).strftime("%H:%M")
+            except ValueError:
+                start_label, end_label = "—", "—"
+            row = ctk.CTkFrame(self.daily_session_host, fg_color=INPUT, corner_radius=9)
+            row.pack(fill="x", pady=3)
+            ctk.CTkLabel(
+                row,
+                text=f"{start_label}–{end_label}   ·   {item.get('block_name', 'Study block')}",
+                text_color=TEXT,
+                font=("Segoe UI", 10, "bold"),
+            ).pack(side="left", padx=11, pady=8)
+            details = f"{int(item.get('minutes', 0))} min"
+            if int(item.get("phone_breaches", 0)):
+                details += f" · {int(item.get('phone_breaches', 0))} phone alerts"
+            if not item.get("held", False):
+                details += " · ended early"
+            ctk.CTkLabel(
+                row, text=details, text_color=GOLD if not item.get("held", False) else MUTED,
+                font=("Segoe UI", 9),
+            ).pack(side="right", padx=11)
+
+    def _save_daily_schedule(self) -> None:
+        try:
+            days = [day for day, var in self._daily_weekday_vars.items() if var.get()]
+            schedule = save_weekly_schedule(
+                enabled=bool(self._vars["daily_schedule_enabled"].get()),
+                days=days,
+                start_time=self.daily_start_time_entry.get().strip(),
+                end_time=self.daily_end_time_entry.get().strip(),
+            )
+            self._save_preferences()
+            messagebox.showinfo(
+                "StudyLock · Weekly schedule",
+                f"Saved. Study days: {', '.join(DAY_NAMES[x] for x in schedule['days']) or 'none'}\n"
+                f"{schedule['start_time']} to {schedule['end_time']}.",
+                parent=self.root,
+            )
+        except (ValueError, KeyError) as exc:
+            messagebox.showerror("StudyLock · Weekly schedule", str(exc), parent=self.root)
+
+    def _handle_daily_prompts(self) -> None:
+        # If the app was closed at yesterday's wrap-up time, finish that review
+        # before opening a new day's check-in or weekly routine setup.
+        pending = pending_review_days()
+        if pending:
+            self._open_day_review(day=pending[0])
+        else:
+            plan = get_daily_plan()
+            if not plan.get("checkin_at") and not plan.get("checkin_skipped"):
+                self._open_daily_checkin()
+            elif not get_weekly_schedule().get("setup_prompted", False):
+                self._open_weekly_schedule_setup()
+            elif reminder_due() == "end" and not plan.get("reviewed_at"):
+                self._open_day_review()
+        self._refresh_daily_dashboard()
+        self._refresh_daily_plan_page()
+
+    def _poll_daily_schedule(self) -> None:
+        try:
+            if not self._daily_modal_open:
+                pending = pending_review_days()
+                if pending:
+                    self._open_day_review(day=pending[0])
+                else:
+                    plan = get_daily_plan()
+                    due = reminder_due()
+                    if due == "start" and not plan.get("checkin_at") and not plan.get("checkin_skipped"):
+                        self._open_daily_checkin()
+                    elif due == "end" and plan.get("checkin_at") and not plan.get("reviewed_at"):
+                        self._open_day_review()
+        except Exception:
+            pass
+        try:
+            self.root.after(60_000, self._poll_daily_schedule)
+        except tk.TclError:
+            pass
+
+    def _bring_dashboard_forward(self) -> None:
+        try:
+            self.root.deiconify()
+            self.root.state("zoomed")
+            self.root.lift()
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+
+    def _open_daily_checkin(self) -> None:
+        if self._daily_modal_open:
+            return
+        self._bring_dashboard_forward()
+        self._daily_modal_open = True
+        plan = get_daily_plan()
+        win = ctk.CTkToplevel(self.root)
+        win.title("StudyLock · Plan today")
+        win.geometry("760x700")
+        win.minsize(650, 560)
+        win.configure(fg_color=APP_BG)
+        win.transient(self.root)
+        win.grab_set()
+
+        body = ctk.CTkFrame(win, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=26, pady=22)
+        ctk.CTkLabel(body, text="TODAY'S STUDY PLAN", text_color=GOLD, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        ctk.CTkLabel(
+            body,
+            text="What would make today a useful study day?",
+            text_color=TEXT,
+            font=("Segoe UI", 23, "bold"),
+        ).pack(anchor="w", pady=(6, 4))
+        ctk.CTkLabel(
+            body,
+            text="Write 1–5 concrete outcomes, one per line. Keep them realistic; you can edit the plan later.",
+            text_color=MUTED,
+            font=("Segoe UI", 10),
+            wraplength=680,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 12))
+        tasks_box = ctk.CTkTextbox(
+            body, height=190, fg_color=INPUT, border_color=BORDER, border_width=1,
+            text_color=TEXT, font=("Segoe UI", 11), corner_radius=12,
+        )
+        tasks_box.pack(fill="x")
+        if plan.get("goals"):
+            tasks_box.insert("1.0", "\n".join(str(x.get("text", "")) for x in plan["goals"]))
+
+        ctk.CTkLabel(body, text="ACCOUNTABILITY PARTNER (OPTIONAL)", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(12, 5))
+        partner_entry = ctk.CTkEntry(
+            body, height=38, fg_color=INPUT, border_color=BORDER, text_color=TEXT,
+            placeholder_text="Who will you tell about today's plan?",
+        )
+        partner_entry.pack(fill="x")
+        partner_entry.insert(0, str(plan.get("accountability_partner") or ""))
+
+        ctk.CTkLabel(
+            body,
+            text="IF I DON'T COMPLETE A TASK, I WILL…",
+            text_color=MUTED,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(anchor="w", pady=(12, 5))
+        fallback_entry = ctk.CTkEntry(
+            body, height=38, fg_color=INPUT, border_color=BORDER, text_color=TEXT,
+            placeholder_text="e.g. tell my study partner, reduce the scope, and choose tomorrow's first step",
+        )
+        fallback_entry.pack(fill="x")
+        fallback_entry.insert(0, str(plan.get("missed_goal_plan") or ""))
+
+        status = ctk.CTkLabel(body, text="", text_color=GOLD, font=("Segoe UI", 9))
+        status.pack(anchor="w", pady=(8, 0))
+
+        def close_modal() -> None:
+            self._daily_modal_open = False
+            try:
+                win.grab_release()
+                win.destroy()
+            except tk.TclError:
+                pass
+            self._refresh_daily_dashboard()
+            self._refresh_daily_plan_page()
+            self.root.after(350, self._handle_daily_prompts)
+
+        def save_plan() -> None:
+            goals = _lines(tasks_box.get("1.0", "end"))
+            if not goals:
+                status.configure(text="Add at least one task, or choose Skip for now.")
+                return
+            try:
+                save_daily_goals(
+                    goals,
+                    accountability_partner=partner_entry.get(),
+                    missed_goal_plan=fallback_entry.get(),
+                )
+                close_modal()
+            except Exception as exc:
+                status.configure(text=f"Could not save the plan: {exc}")
+
+        def skip_plan() -> None:
+            mark_daily_checkin_skipped()
+            close_modal()
+
+        buttons = ctk.CTkFrame(body, fg_color="transparent")
+        buttons.pack(fill="x", pady=(14, 0))
+        ctk.CTkButton(
+            buttons, text="Skip for now", height=42, fg_color=INPUT, hover_color=SURFACE_2,
+            text_color=MUTED, command=skip_plan,
+        ).pack(side="left")
+        ctk.CTkButton(
+            buttons, text="Save today's plan", height=42, fg_color=SAGE,
+            hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 11, "bold"),
+            command=save_plan,
+        ).pack(side="right")
+
+        win.protocol("WM_DELETE_WINDOW", skip_plan)
+        win.lift()
+        win.focus_force()
+
+    def _open_weekly_schedule_setup(self) -> None:
+        if self._daily_modal_open:
+            return
+        self._bring_dashboard_forward()
+        schedule = get_weekly_schedule()
+        self._daily_modal_open = True
+        win = ctk.CTkToplevel(self.root)
+        win.title("StudyLock · Weekly study routine")
+        win.geometry("690x610")
+        win.minsize(600, 520)
+        win.configure(fg_color=APP_BG)
+        win.transient(self.root)
+        win.grab_set()
+        body = ctk.CTkFrame(win, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=26, pady=22)
+        ctk.CTkLabel(body, text="YOUR WEEKLY RHYTHM", text_color=GOLD, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        ctk.CTkLabel(
+            body,
+            text="When do you usually study?",
+            text_color=TEXT,
+            font=("Segoe UI", 23, "bold"),
+        ).pack(anchor="w", pady=(6, 5))
+        ctk.CTkLabel(
+            body,
+            text="Choose your usual study days and a time window. StudyLock will remind you to plan and review; it will never start a focus session automatically.",
+            text_color=MUTED,
+            font=("Segoe UI", 10),
+            wraplength=620,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 14))
+
+        enabled = tk.BooleanVar(value=True)
+        ctk.CTkSwitch(
+            body,
+            text="Enable weekly start and end-of-day reminders",
+            variable=enabled,
+            onvalue=True,
+            offvalue=False,
+            text_color=TEXT,
+            progress_color=SAGE_DARK,
+            button_color=SAGE,
+            font=("Segoe UI", 10, "bold"),
+        ).pack(anchor="w", pady=(0, 12))
+
+        ctk.CTkLabel(body, text="STUDY DAYS", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(2, 5))
+        days_host = ctk.CTkFrame(body, fg_color="transparent")
+        days_host.pack(fill="x")
+        days: dict[int, tk.BooleanVar] = {}
+        saved_days = set(schedule.get("days", []))
+        for index, day_name in enumerate(DAY_NAMES):
+            var = tk.BooleanVar(value=index in saved_days)
+            days[index] = var
+            ctk.CTkCheckBox(
+                days_host,
+                text=day_name[:3],
+                variable=var,
+                text_color=TEXT,
+                fg_color=SAGE_DARK,
+                hover_color="#2A4934",
+                font=("Segoe UI", 10, "bold"),
+            ).grid(row=index // 4, column=index % 4, sticky="w", padx=(0, 16), pady=6)
+
+        times = ctk.CTkFrame(body, fg_color="transparent")
+        times.pack(fill="x", pady=(12, 0))
+        start_frame = ctk.CTkFrame(times, fg_color="transparent")
+        start_frame.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        end_frame = ctk.CTkFrame(times, fg_color="transparent")
+        end_frame.pack(side="left", fill="x", expand=True)
+        start_entry = ctk.CTkEntry(start_frame, height=38, fg_color=INPUT, border_color=BORDER, text_color=TEXT)
+        start_entry.pack(fill="x")
+        start_entry.insert(0, schedule["start_time"])
+        ctk.CTkLabel(start_frame, text="START TIME (24-HOUR)", text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(4, 0))
+        end_entry = ctk.CTkEntry(end_frame, height=38, fg_color=INPUT, border_color=BORDER, text_color=TEXT)
+        end_entry.pack(fill="x")
+        end_entry.insert(0, schedule["end_time"])
+        ctk.CTkLabel(end_frame, text="END TIME (24-HOUR)", text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(4, 0))
+
+        status = ctk.CTkLabel(body, text="", text_color=GOLD, font=("Segoe UI", 9))
+        status.pack(anchor="w", pady=(10, 0))
+
+        def close_setup() -> None:
+            self._daily_modal_open = False
+            try:
+                win.grab_release()
+                win.destroy()
+            except tk.TclError:
+                pass
+            self._refresh_daily_dashboard()
+            self._refresh_daily_plan_page()
+            self.root.after(350, self._handle_daily_prompts)
+
+        def save_setup() -> None:
+            try:
+                save_weekly_schedule(
+                    enabled=bool(enabled.get()),
+                    days=[index for index, value in days.items() if value.get()],
+                    start_time=start_entry.get().strip(),
+                    end_time=end_entry.get().strip(),
+                )
+                close_setup()
+            except ValueError as exc:
+                status.configure(text=str(exc))
+
+        def skip_setup() -> None:
+            mark_weekly_schedule_prompted()
+            close_setup()
+
+        actions = ctk.CTkFrame(body, fg_color="transparent")
+        actions.pack(fill="x", pady=(15, 0))
+        ctk.CTkButton(
+            actions, text="Skip for now", height=40, fg_color=INPUT,
+            hover_color=SURFACE_2, text_color=MUTED, command=skip_setup,
+        ).pack(side="left")
+        ctk.CTkButton(
+            actions, text="Save weekly routine", height=40, fg_color=SAGE,
+            hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 10, "bold"),
+            command=save_setup,
+        ).pack(side="right")
+        win.protocol("WM_DELETE_WINDOW", skip_setup)
+        win.lift()
+        win.focus_force()
+
+    def _open_day_review(
+        self,
+        manual: bool = False,
+        day: dt.date | None = None,
+    ) -> None:
+        if self._daily_modal_open:
+            return
+        self._bring_dashboard_forward()
+        review_day = day or dt.date.today()
+        plan = get_daily_plan(review_day)
+        if plan.get("reviewed_at") and not manual:
+            return
+        self._daily_modal_open = True
+        win = ctk.CTkToplevel(self.root)
+        win.title("StudyLock · Review today")
+        win.geometry("760x720")
+        win.minsize(650, 560)
+        win.configure(fg_color=APP_BG)
+        win.transient(self.root)
+        win.grab_set()
+        body = ctk.CTkFrame(win, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=26, pady=22)
+        ctk.CTkLabel(body, text="END-OF-DAY CHECK-IN", text_color=GOLD, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        ctk.CTkLabel(
+            body, text="What did you get done today?", text_color=TEXT,
+            font=("Segoe UI", 23, "bold"),
+        ).pack(anchor="w", pady=(6, 5))
+        ctk.CTkLabel(
+            body,
+            text="Tick the tasks you finished. An unfinished task is information for tomorrow, not a failure.",
+            text_color=MUTED,
+            font=("Segoe UI", 10),
+        ).pack(anchor="w", pady=(0, 10))
+
+        task_host = ctk.CTkFrame(body, fg_color=SURFACE, corner_radius=12)
+        task_host.pack(fill="x", pady=(0, 12))
+        for item in plan.get("goals", []):
+            goal_id = str(item.get("id") or "")
+            var = tk.BooleanVar(value=bool(item.get("completed", False)))
+            row = ctk.CTkCheckBox(
+                task_host,
+                text=str(item.get("text") or "Study task"),
+                variable=var,
+                text_color=SAGE if var.get() else TEXT,
+                fg_color=SAGE_DARK,
+                hover_color="#2A4934",
+                checkmark_color="#EAF1E8",
+                font=("Segoe UI", 10, "bold" if var.get() else "normal"),
+                command=lambda gid=goal_id, v=var, w=None: self._toggle_daily_goal(gid, v, w),
+            )
+            row.pack(anchor="w", padx=14, pady=7)
+            row.configure(command=lambda gid=goal_id, v=var, w=row, d=review_day: self._toggle_daily_goal(gid, v, w, d))
+
+        partner = str(plan.get("accountability_partner") or "").strip()
+        if partner:
+            ctk.CTkLabel(
+                body, text=f"Accountability check-in: {partner}",
+                text_color=SAGE, font=("Segoe UI", 10, "bold"),
+            ).pack(anchor="w", pady=(0, 8))
+        fallback = str(plan.get("missed_goal_plan") or "").strip()
+        if fallback:
+            ctk.CTkLabel(
+                body, text=f"Your plan if a task slipped: {fallback}",
+                text_color=MUTED, font=("Segoe UI", 9), wraplength=690, justify="left",
+            ).pack(anchor="w", pady=(0, 8))
+
+        ctk.CTkLabel(body, text="WHAT HELPED OR GOT IN THE WAY?", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(4, 5))
+        reflection_box = ctk.CTkTextbox(
+            body, height=100, fg_color=INPUT, border_color=BORDER, border_width=1,
+            text_color=TEXT, font=("Segoe UI", 10), corner_radius=12,
+        )
+        reflection_box.pack(fill="x")
+        reflection_box.insert("1.0", str(plan.get("reflection") or ""))
+
+        ctk.CTkLabel(body, text="TOMORROW'S FIRST STEP", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(10, 5))
+        next_entry = ctk.CTkEntry(
+            body, height=38, fg_color=INPUT, border_color=BORDER, text_color=TEXT,
+            placeholder_text="Make the first action small and specific",
+        )
+        next_entry.pack(fill="x")
+        next_entry.insert(0, str(plan.get("tomorrow_first_step") or ""))
+
+        def finish_review() -> None:
+            try:
+                save_day_review(
+                    reflection=reflection_box.get("1.0", "end"),
+                    tomorrow_first_step=next_entry.get(),
+                    day=review_day,
+                )
+                close_review_window()
+            except Exception as exc:
+                messagebox.showerror("StudyLock · Daily review", str(exc), parent=win)
+
+        def close_review_window() -> None:
+            self._daily_modal_open = False
+            try:
+                win.grab_release()
+                win.destroy()
+            except tk.TclError:
+                pass
+            self._refresh_daily_dashboard()
+            self._refresh_daily_plan_page()
+            if review_day < dt.date.today():
+                self.root.after(350, self._handle_daily_prompts)
+
+        def skip_review() -> None:
+            try:
+                save_day_review(skipped=True, day=review_day)
+                close_review_window()
+            except Exception as exc:
+                messagebox.showerror("StudyLock · Daily review", str(exc), parent=win)
+
+        review_actions = ctk.CTkFrame(body, fg_color="transparent")
+        review_actions.pack(fill="x", pady=(13, 0))
+        ctk.CTkButton(
+            review_actions, text="Skip review", height=42, fg_color=INPUT,
+            hover_color=SURFACE_2, text_color=MUTED, command=skip_review,
+        ).pack(side="left")
+        ctk.CTkButton(
+            review_actions, text="SAVE DAY REVIEW", height=42, fg_color=SAGE,
+            hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 11, "bold"),
+            command=finish_review,
+        ).pack(side="right")
+
+        win.protocol("WM_DELETE_WINDOW", skip_review)
+        win.lift()
+        win.focus_force()
+
     def _set_profile(self, key: str) -> None:
         self.profile_var.set(key)
         if "require_phone_lock" in self._vars:
@@ -658,6 +1406,7 @@ class StudyLockDesktopApp:
     def show_page(self, name: str) -> None:
         self.page_title.configure(text={
             "Home": "Good to see you.",
+            "Daily plan": "Make today count.",
             "Focus": "Shape your session.",
             "Review plan": "Make yesterday's learning stick.",
             "Websites & apps": "Choose what stays out.",
@@ -667,6 +1416,7 @@ class StudyLockDesktopApp:
         }.get(name, name))
         self.page_subtitle.configure(text={
             "Home": "Make the next block count.",
+            "Daily plan": "Set realistic priorities, check them off, and review the day.",
             "Focus": "Small goals. Clear finish lines. A deliberate recovery break.",
             "Review plan": "Short retrieval checks, spaced over time, instead of rereading everything.",
             "Websites & apps": "Build a study allowlist and remove the usual rabbit holes.",

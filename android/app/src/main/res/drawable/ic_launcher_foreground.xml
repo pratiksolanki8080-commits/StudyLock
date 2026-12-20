@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#A7C5A5" android:pathData="M30,45V31c0,-13 10,-23 24,-23s24,10 24,23v14h-7V31c0,-9 -7,-16 -17,-16s-17,7 -17,16v14z"/>
-    <path android:fillColor="#F2F0E9" android:pathData="M22,42h64c4,0 7,3 7,7v35c0,4 -3,7 -7,7H22c-4,0 -7,-3 -7,-7V49c0,-4 3,-7 7,-7z"/>
-    <path android:fillColor="#0A100D" android:pathData="M19,49h34v34H19zM55,49h34v34H55z"/>
-    <path android:fillColor="#A7C5A5" android:pathData="M52,51h4v36h-4z"/>
-    <path android:fillColor="#E0B05C" android:pathData="M61,84h8v16l-4,-3 -4,3z"/>
-    <path android:fillColor="#F2F0E9" android:pathData="M48,59h12v3H48zM49,76h10v3H49zM51,63c0,5 6,5 6,9s-6,4 -6,9h6c0,-5 6,-5 6,-9s-6,-4 -6,-9z"/>
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Simplified lock mark kept inside the adaptive-icon safe zone. The full
+         wordmark is displayed in the app header where it is not masked/cropped. -->
+    <path
+        android:fillColor="#A7C5A5"
+        android:pathData="M36,46V37c0,-10 8,-18 18,-18s18,8 18,18v9h-7v-9c0,-6 -5,-11 -11,-11s-11,5 -11,11v9z" />
+    <path
+        android:fillColor="#F2F0E9"
+        android:pathData="M32,42h44c6,0 10,4 10,10v25c0,6 -4,10 -10,10H32c-6,0 -10,-4 -10,-10V52c0,-6 4,-10 10,-10z" />
+    <path
+        android:fillColor="#203A2A"
+        android:pathData="M54,54c-5,0 -9,4 -9,9 0,3 2,6 4,7v9h10v-9c3,-2 4,-4 4,-7 0,-5 -4,-9 -9,-9z" />
+    <path
+        android:fillColor="#E0B05C"
+        android:pathData="M52,62a2,2 0,1 1,4 0a2,2 0,1 1,-4 0M53,64h2v9h-2z" />
 </vector>

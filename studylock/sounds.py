@@ -34,6 +34,48 @@ def is_binaural_preset(kind: str) -> bool:
     return kind in _BINAURAL_SPECS
 
 
+def spotify_pause_powershell_command() -> str:
+    """Build a PowerShell command that pauses only a playing Spotify media session."""
+    return (
+        "Add-Type -AssemblyName System.Runtime.WindowsRuntime; "
+        "$null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,"
+        "Windows.Media.Control,ContentType=WindowsRuntime]; "
+        "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | "
+        "Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 "
+        "-and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
+        "$mgrOp = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync(); "
+        "$mgr = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($mgrOp)).GetAwaiter().GetResult(); "
+        "if ($mgr) { foreach ($s in $mgr.GetSessions()) { "
+        "$app = [string]$s.SourceAppUserModelId; "
+        "if ($app -match '(?i)spotify') { "
+        "$info = $s.GetPlaybackInfo(); "
+        "if ($info -and $info.PlaybackStatus.ToString() -eq 'Playing') { "
+        "$pauseOp = $s.TryPauseAsync(); "
+        "$paused = $asTask.MakeGenericMethod([bool]).Invoke($null, @($pauseOp)).GetAwaiter().GetResult(); "
+        "if ($paused) { Write-Output 'PAUSED_SPOTIFY'; } "
+        "} } } }"
+    )
+
+
+def pause_spotify_media(timeout: float = 6.0) -> bool:
+    """Pause only Spotify's native Windows media session and wait for its result.
+
+    Spotify in a browser tab is reported under the browser's app identity, so it
+    cannot be distinguished safely from other tabs and is not paused by this helper.
+    """
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", spotify_pause_powershell_command()],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=max(1.0, float(timeout)),
+        )
+        return "PAUSED_SPOTIFY" in (result.stdout or "")
+    except Exception:
+        return False
+
+
 def pause_media(only_if_playing: bool = True) -> None:
     """Pause active Windows media safely without accidentally resuming paused music."""
     if only_if_playing:

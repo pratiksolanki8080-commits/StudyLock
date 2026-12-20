@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import messagebox
 
 from studylock.adult_blocklist import ADULT_DOMAINS
+from studylock.daily_plan import record_daily_session
 from studylock.guard import SessionGuard
 from studylock.network import (
     DEFAULT_VPN_PROCESSES,
@@ -255,18 +256,32 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
     def on_unlock(result: dict) -> None:
         held = bool(result.get("held", True))
         parked = result.get("parking_lot") or []
+        block_name = result.get("block_name") or session.get("block_name") or "Study block"
+        minutes = int(result.get("minutes") or session.get("minutes") or 0)
+        phone_breaches = int(result.get("phone_breaches") or 0)
+        try:
+            record_daily_session(
+                block_name=block_name,
+                minutes=minutes,
+                held=held,
+                phone_breaches=phone_breaches,
+                started_at=float(session.get("created") or session.get("start_unix") or time.time()),
+            )
+        except Exception:
+            # Session cleanup and the completion flow must still run if local analytics fail.
+            pass
         unlock_cleanup(held=held, parking_lot=parked)
         from studylock.rewards import show_completion_card
 
         show_completion_card(
-            block_name=result.get("block_name") or session.get("block_name") or "Study block",
-            minutes=int(result.get("minutes") or session.get("minutes") or 0),
+            block_name=block_name,
+            minutes=minutes,
             urge_count=int(result.get("urge_count") or 0),
             held=held,
             parking_lot=parked,
             reason_tag=result.get("reason_tag") or "",
             enable_recall=bool(session.get("enable_recall", True)),
-            phone_breaches=int(result.get("phone_breaches") or 0),
+            phone_breaches=phone_breaches,
         )
         if session.get("ultimate") and held:
             from studylock.games import open_game_launcher
