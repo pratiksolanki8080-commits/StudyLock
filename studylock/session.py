@@ -10,6 +10,8 @@ import time
 import uuid
 from pathlib import Path
 
+from studylock.process_utils import hidden_subprocess_kwargs
+
 APP_NAME = "StudyLock"
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / APP_NAME
 STATE_FILE = STATE_DIR / "session.json"
@@ -113,6 +115,7 @@ def install_startup() -> None:
             text=True,
             check=False,
             timeout=10,
+            **hidden_subprocess_kwargs(),
         )
         if p.returncode == 0:
             # Remove legacy non-elevated .bat if present
@@ -140,6 +143,7 @@ def remove_startup() -> None:
             capture_output=True,
             check=False,
             timeout=10,
+            **hidden_subprocess_kwargs(),
         )
     except Exception:
         pass
@@ -192,7 +196,7 @@ def apply_hosts_block(
         return False, f"Could not write hosts: {e}"
 
     try:
-        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False)
+        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False, **hidden_subprocess_kwargs())
     except Exception:
         pass
     return True, "Website blocks applied."
@@ -203,7 +207,7 @@ def remove_hosts_block() -> None:
         original = HOSTS_PATH.read_text(encoding="utf-8", errors="ignore")
         cleaned = _strip_studylock_block(original)
         HOSTS_PATH.write_text(cleaned.rstrip() + "\n", encoding="utf-8")
-        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False)
+        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False, **hidden_subprocess_kwargs())
     except Exception:
         pass
 
