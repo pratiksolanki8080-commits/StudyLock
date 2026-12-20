@@ -49,6 +49,8 @@ The Windows workflow packages StudyLock as a windowed executable and an Inno Set
 
 After installation, launch it from the desktop shortcut or Start menu. You do not need to open PowerShell or CMD every time. Windows may show a UAC prompt because system-level website protections need administrator access.
 
+**Window behaviour:** StudyLock opens maximised. Clicking the window's **X** saves your preferences and hides the app in the Windows notification area next to the clock, so it can stay available without occupying the taskbar. Right-click the StudyLock tray icon and choose **Open StudyLock** to restore it, or **Quit StudyLock** to exit fully.
+
 A portable `StudyLock.exe` is included in the same artifact for users who prefer not to install it.
 
 ## Android companion APK
@@ -60,6 +62,7 @@ The Android project is in `android/`. The **Android companion APK** workflow bui
 3. Install the APK on your Android phone. Android may ask you to allow installation from the browser or file manager you used.
 4. Open StudyLock and grant **Usage Access**. Allow notifications so Android can show the ongoing monitoring notification.
 5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
+6. Tap **Start phone monitoring** in the APK. StudyLock automatically requests Android screen pinning at this point; follow the Android system prompt if it appears.
 6. Scan the QR code with the phone camera, open the browser page, then tap **Open Android companion**.
 7. Tap **Start phone monitoring** in the APK. Put the phone down.
 
@@ -75,7 +78,7 @@ When enabled in the desktop app, the Android companion can:
 
 The default voice reminders are neutral: **“Return to StudyLock.”** and **“Your focus session is still running. Return to StudyLock.”** You can customise both lines, the alert interval, voice and vibration in the desktop app. Sound loudness is still bounded by the phone's TTS/audio settings and vibration hardware; the app does not silently override the phone's system volume.
 
-**Important Android limitation:** an ordinary APK cannot silently prevent its owner from opening Settings, switching apps, force-stopping it or uninstalling it. StudyLock reports and discourages those actions; it is not a device-owner kiosk. Stronger kiosk enforcement needs explicit Android Enterprise/device-owner provisioning, which is not part of this build. Android battery management and manufacturer-specific restrictions can also interrupt monitoring.
+**Important Android limitation:** the APK automatically requests screen pinning when monitoring starts, but Android may show its own confirmation and a normal pinned app can still be unpinned by the device owner. The app cannot silently prevent Usage Access from being revoked, force-stop, uninstall or entry to system Settings. Fully enforced Lock Task mode requires the phone to be deliberately provisioned as a device-owner/dedicated device; this ordinary consumer APK does not claim that authority. For more reliable background monitoring, open Android's battery-optimisation settings and set StudyLock to **Unrestricted** / **Don't optimise** where the manufacturer provides that option. Android and OEM power management can still impose limits.
 
 ## Phone pairing: browser mode
 
@@ -95,6 +98,19 @@ A browser tab cannot take control of the phone operating system. On Android, app
 - Parking Lot for distracting thoughts, Active Recall checkpoint, session history and recovery breaks.
 - Break Arena with 14 games, including Minesweeper and Word Sprint, plus consolidation rest and guided meditation.
 - Session persistence and sign-in resume.
+
+## Memory & review planner
+
+When a completed session saves an active-recall note, StudyLock adds the topic to a local review queue. The default self-test intervals are 1, 3, 7 and 14 days. Mark **I recalled it** to progress to the next interval, or **Needs practice** to bring it back the next day. Try to retrieve the concept before opening the note. These are useful defaults, not a universal optimal schedule; adjust based on how difficult retrieval feels.
+
+The product uses self-set goals, concrete if-then plans, progress feedback without shame-based streak loss, active recall and distributed practice. It is designed to support sustainable study habits and learning, not compulsive app use.
+
+Evidence informing these choices:
+- [The science of effective learning with spacing and retrieval practice — Nature Reviews Psychology (2022)](https://www.nature.com/articles/s44159-022-00089-1)
+- [The Distributed Practice Effect on Classroom Learning — meta-analytic review (2025)](https://pmc.ncbi.nlm.nih.gov/articles/PMC12189222/)
+- [Implementation intentions: meta-analysis of 642 tests (2024)](https://doi.org/10.1080/10463283.2024.2334563)
+- [Self-determination-theory interventions in education — systematic review and meta-analysis (2024)](https://doi.org/10.1016/j.lmot.2024.102015)
+- [Digital behavior-change intervention designs for habit formation — systematic review (2024)](https://www.jmir.org/2024/1/e54375/)
 
 ## What the protection layers can and cannot do
 
