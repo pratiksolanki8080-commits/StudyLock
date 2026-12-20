@@ -81,6 +81,12 @@ class StudyLockDesktopApp:
         self.root.geometry("1180x790")
         self.root.minsize(980, 680)
         self.root.configure(fg_color=APP_BG)
+        try:
+            icon_path = _resource_path("assets", "StudyLock.ico")
+            if icon_path.exists():
+                self.root.iconbitmap(str(icon_path))
+        except Exception:
+            pass
         self.root.grid_columnconfigure(1, weight=1)
         self.root.grid_rowconfigure(0, weight=1)
         self.session: dict | None = None
@@ -359,15 +365,20 @@ class StudyLockDesktopApp:
             button.configure(fg_color=SAGE_DARK if name == key else INPUT)
         if key == "gentle":
             self._set_duration("flowtime")
-            self._vars["strict_allowlist"].set(False) if "strict_allowlist" in self._vars else None
-            self._vars["require_phone_lock"].set(False) if "require_phone_lock" in self._vars else None
+            if "strict_allowlist" in self._vars: self._vars["strict_allowlist"].set(False)
+            if "require_phone_lock" in self._vars: self._vars["require_phone_lock"].set(False)
+            if "pause_on_phone_breach" in self._vars: self._vars["pause_on_phone_breach"].set(True)
         elif key == "deep":
             self._set_duration("90")
             if "strict_allowlist" in self._vars: self._vars["strict_allowlist"].set(True)
+            if "enable_phone_lock" in self._vars: self._vars["enable_phone_lock"].set(True)
         else:
             self._set_duration("90")
+            if "enable_phone_lock" in self._vars: self._vars["enable_phone_lock"].set(True)
             if "require_phone_lock" in self._vars: self._vars["require_phone_lock"].set(True)
             if "pause_on_phone_breach" in self._vars: self._vars["pause_on_phone_breach"].set(True)
+            for setting in ("ban_adult", "family_dns", "safe_search", "block_vpn", "strict_allowlist"):
+                if setting in self._vars: self._vars[setting].set(True)
 
     def _set_duration(self, value: str) -> None:
         self.duration_var.set(value)
@@ -507,6 +518,10 @@ class StudyLockDesktopApp:
             messagebox.showerror("StudyLock", str(exc), parent=self.root)
 
     def _close(self) -> None:
+        try:
+            self._save_preferences()
+        except OSError:
+            pass
         self.session = None
         self.root.destroy()
 
