@@ -40,6 +40,7 @@ jobs:
               "studylock.guard",
               "studylock.network",
               "studylock.overlay",
+              "studylock.pro_ui",
               "studylock.phone_lock",
               "studylock.rewards",
               "studylock.session",

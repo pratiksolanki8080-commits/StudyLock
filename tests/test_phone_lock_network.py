@@ -87,6 +87,52 @@ class PhoneLockStateTests(unittest.TestCase):
             clear_breach=False,
         )
 
+    def test_native_android_settings_are_available_to_the_companion(self) -> None:
+        config = {
+            "enabled": True,
+            "pickup_alarm": True,
+            "app_switch_alarm": True,
+            "voice_alarm": True,
+            "vibration_alarm": True,
+            "repeat_seconds": 5,
+            "phrase_one": "he is cheating.",
+            "phrase_two": "he is cheating with his future.",
+        }
+        with patch("studylock.phone_lock.get_lan_ip", return_value="127.0.0.1"):
+            server = PhoneLockServer(
+                block_name="Test session",
+                mode="countdown",
+                start_unix=100.0,
+                end_unix=200.0,
+                android_companion=config,
+            )
+        self.assertEqual(server.snapshot_payload()["android_companion"], config)
+
+
+    def test_hidden_browser_heartbeat_does_not_override_active_native_companion(self) -> None:
+        server = self.make_server()
+        server._handle_native_heartbeat(visible=True)
+        server._handle_heartbeat(visible=False)
+
+        status = server.check_status()
+        self.assertTrue(status["connected"])
+        self.assertFalse(status["breached"])
+
+    def test_native_companion_breach_latches_until_pc_acknowledges(self) -> None:
+        server = self.make_server()
+        server._handle_native_heartbeat(visible=True)
+        server._handle_native_heartbeat(visible=False)
+        server._handle_native_heartbeat(visible=True)
+
+        status = server.check_status()
+        self.assertTrue(status["connected"])
+        self.assertTrue(status["breached"])
+        self.assertEqual(status["breach_count"], 1)
+
+        server.update_session(clear_breach=True)
+        self.assertFalse(server.check_status()["breached"])
+
+
 class NetworkRestoreTests(unittest.TestCase):
     def test_missing_proxy_snapshot_does_not_change_user_proxy(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

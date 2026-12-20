@@ -11,20 +11,21 @@ from studylock.sounds import pause_media, play_loop, play_once, stop_sounds
 SPOTIFY_FOCUS = "".join(["https://", "open.", "spotify", ".com/genre/0JQ5DJlgRkc0ujFHUshtpT"])
 SPOTIFY_URI = "spotify:search:lofi%20focus"
 
-BG = "#0E1014"
-CARD = "#161920"
-INPUT = "#1E222B"
-FG = "#EAE6DF"
-MUTED = "#9AA0A6"
-SAGE = "#81B29A"
-AMBER = "#D4A373"
+BG = "#0A100D"
+CARD = "#121D17"
+INPUT = "#0D1712"
+FG = "#F2F0E9"
+MUTED = "#A1ADA3"
+SAGE = "#A7C5A5"
+AMBER = "#E0B05C"
 
 
 def open_game_launcher(break_minutes: int = 8) -> None:
     root = tk.Tk()
     root.title("StudyLock - Rest & Reward")
     root.configure(bg=BG)
-    root.geometry("680x580")
+    root.geometry("860x700")
+    root.minsize(760, 620)
     root.attributes("-topmost", True)
 
     end_at = time.time() + max(1, break_minutes) * 60
@@ -312,48 +313,58 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         from studylock.games import games_core as G
 
         clear_body()
-        tk.Label(body, text="Break Arena (End-of-Session Reward)", font=("Segoe UI", 15, "bold"), fg=FG, bg=BG).pack(
-            anchor="w"
-        )
+        intro = tk.Frame(body, bg=BG)
+        intro.pack(fill="x", pady=(0, 12))
+        tk.Label(intro, text="THE BREAK ARENA", font=("Segoe UI", 10, "bold"), fg=AMBER, bg=BG).pack(anchor="w")
+        tk.Label(intro, text="A small reward, not another rabbit hole.", font=("Segoe UI", 19, "bold"), fg=FG, bg=BG).pack(anchor="w", pady=(4, 3))
+        tk.Label(intro, text="Choose a short game. Your break timer stays visible and the arena closes when your planned rest ends.", font=("Segoe UI", 9), fg=MUTED, bg=BG, wraplength=590, justify="left").pack(anchor="w")
+
         grid = tk.Frame(body, bg=BG)
-        grid.pack(expand=True, fill="both", pady=10)
+        grid.pack(expand=True, fill="both", pady=8)
         games = [
-            ("Stack Tower", G._game_stack),
-            ("Flappy Run", G._game_flappy),
-            ("Snake", G._game_snake),
-            ("2048", G._game_2048),
-            ("Brick Break", G._game_bricks),
-            ("Aim Rush", G._game_aim),
-            ("Sequence", G._game_sequence),
-            ("Memory Flip", G._game_memory),
-            ("Reaction", G._game_reaction),
-            ("Pong", G._game_pong),
-            ("Clicker", G._game_clicker),
-            ("Mini Chess", G._game_minichess),
+            ("Stack Tower", "TIMING", "Build a steady tower with precise drops.", G._game_stack),
+            ("Flappy Run", "REFLEX", "Navigate gaps and keep your rhythm.", G._game_flappy),
+            ("Snake", "PLANNING", "Plan each turn before the space closes.", G._game_snake),
+            ("2048", "STRATEGY", "Merge numbers and think several moves ahead.", G._game_2048),
+            ("Brick Break", "CONTROL", "Keep the ball alive and clear the board.", G._game_bricks),
+            ("Aim Rush", "REACTION", "Test your accuracy under a short clock.", G._game_aim),
+            ("Sequence", "WORKING MEMORY", "Remember patterns and repeat them.", G._game_sequence),
+            ("Memory Flip", "RECALL", "Find matching pairs with fewer moves.", G._game_memory),
+            ("Reaction", "SPEED", "Wait, then respond at the right moment.", G._game_reaction),
+            ("Pong", "COORDINATION", "Read the bounce and keep the rally going.", G._game_pong),
+            ("Clicker", "QUICK BURST", "A tiny score chase for a brief reset.", G._game_clicker),
+            ("Mini Chess", "DEEP THINKING", "Play a compact tactical board.", G._game_minichess),
+            ("Minesweeper", "LOGIC", "Read the clues, mark mines and clear the grid.", G._game_minesweeper),
+            ("Word Sprint", "WORD PUZZLE", "Solve a five-letter word in six tries.", G._game_wordle),
         ]
 
-        def run(fn) -> None:
-            win = open_child("Game")
+        def run(fn, name: str) -> None:
+            win = open_child(name)
             fn(win)
 
-        for i, (name, fn) in enumerate(games):
-            r, c = divmod(i, 3)
+        for i, (name, tag, description, fn) in enumerate(games):
+            r, col = divmod(i, 4)
+            tile = tk.Frame(grid, bg=CARD, highlightbackground="#29392E", highlightthickness=1, padx=12, pady=11)
+            tile.grid(row=r, column=col, sticky="nsew", padx=5, pady=5)
+            tk.Label(tile, text=f"{i + 1:02d}  /  {tag}", font=("Segoe UI", 8, "bold"), fg=AMBER, bg=CARD).pack(anchor="w")
+            tk.Label(tile, text=name, font=("Segoe UI", 12, "bold"), fg=FG, bg=CARD).pack(anchor="w", pady=(7, 3))
+            tk.Label(tile, text=description, font=("Segoe UI", 8), fg=MUTED, bg=CARD, wraplength=140, justify="left", height=2).pack(anchor="w")
             tk.Button(
-                grid,
-                text=name,
-                font=("Segoe UI", 11, "bold"),
-                bg=CARD,
-                fg=FG,
-                activebackground=AMBER,
+                tile,
+                text="PLAY  →",
+                font=("Segoe UI", 9, "bold"),
+                bg=SAGE,
+                fg="#0E1014",
+                activebackground="#6FA088",
                 activeforeground="#0E1014",
                 relief="flat",
                 padx=10,
-                pady=14,
-                command=lambda f=fn: run(f),
-            ).grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
-        for i in range(3):
-            grid.columnconfigure(i, weight=1)
-        tk.Button(body, text="← Back", command=show_menu, bg=INPUT, fg=FG, relief="flat", padx=14, pady=6).pack(pady=6)
+                pady=6,
+                command=lambda f=fn, n=name: run(f, n),
+            ).pack(fill="x", pady=(9, 0))
+        for col in range(4):
+            grid.columnconfigure(col, weight=1, uniform="game-cards")
+        tk.Button(body, text="← Back to break menu", command=show_menu, bg=INPUT, fg=FG, relief="flat", padx=14, pady=7).pack(pady=(8, 5))
 
     def show_meditation() -> None:
         from studylock.games.meditate import render_meditation

@@ -1,126 +1,138 @@
 <div align="center">
 
+<img src="assets/studylock-logo.webp" alt="StudyLock logo" width="168" />
+
 # StudyLock
 
-**A Windows study timer and focus-lock app with an optional Wi-Fi phone companion**
+**A desktop-first focus system with a native Android accountability companion.**
 
-Block distracting desktop apps and websites, keep a synchronized timer on your phone, and build a study session around focus, recall and recovery.
+*Focus with intention. Keep the phone honest. Finish the block.*
 
 </div>
 
 ---
 
-## Features
+## The experience
 
-### Windows focus lock
+StudyLock is a Windows desktop application for starting structured focus sessions, applying distraction rules, tracking time and recovering deliberately after a block. The default interface is a multi-page dashboard, not a command-line workflow.
 
-- Full-screen study overlay with countdown or Flowtime.
-- Session choices: 5-minute warmup, Flowtime, 50 / 90 / 120 / 180 minutes, or a custom duration.
-- Block selected Windows processes and optionally use an allowed-app list.
-- Website controls combine a local allowlist proxy, hosts-file rules, Safe Search redirects and optional CleanBrowsing Family DNS.
-- Optional app/process watcher and keyboard-hotkey suppression.
-- Session state and a Windows sign-in resume task help continue a session after a restart. If Windows shuts down while a phone breach has paused the timer, StudyLock accounts for the powered-off interval and waits for the phone to scan the QR code again before continuing.
+- **Home** — start a session quickly, choose a focus profile and duration, and set a clear goal.
+- **Focus** — configure recall checkpoints, recovery breaks, audio and an if-then plan.
+- **Websites & apps** — maintain a study allowlist and blocked sites, keywords and Windows processes.
+- **Phone companion** — pair with the QR browser view or use the separate Android APK.
+- **Statistics** — view weekly focus minutes, completed blocks and recent early exits.
+- **Protection** — manage hosts-file, DNS and proxy layers.
 
-### Phone Lock — Wi-Fi + QR, no USB required
+The desktop interface uses the supplied StudyLock logo and a dark forest / sage / warm gold visual theme. Preferences are saved locally.
 
-1. Start a study session with **Enable Phone Lock QR** checked (it is enabled by default).
-2. Keep the PC and phone on the same Wi-Fi/LAN.
-3. Scan the QR code shown by StudyLock using the phone camera.
-4. Open the link in the phone browser and keep the StudyLock page visible.
+## Install on Windows — no CMD needed for normal use
 
-The phone page mirrors the session timer and sends a heartbeat to the PC. Leaving the page or losing the connection is detected. When **Freeze Windows study timer if phone leaves StudyLock or turns off Wi-Fi** is enabled, the Windows timer pauses until the phone reconnects and the breach is acknowledged.
+The Windows workflow packages StudyLock as a windowed executable and an Inno Setup installer.
 
-**USB and ADB are not needed for this QR workflow.** The phone companion is a browser page; it does not install a mobile app or obtain operating-system authority to prevent app switching.
+1. Open the repository's [GitHub Actions](https://github.com/pratiksolanki8080-commits/StudyLock/actions).
+2. Open the latest **Windows desktop package** workflow run.
+3. Download the **StudyLock-Windows** artifact and extract it.
+4. Run **StudyLockSetup.exe** and complete the installer.
+5. Start **StudyLock** from the desktop shortcut or Start menu.
 
-The optional **Hold countdown until phone scans QR** setting waits for pairing before the countdown proceeds. The QR panel also provides a deliberate **Continue without phone** option.
+After installation, launch it from the desktop shortcut or Start menu. You do not need to open PowerShell or CMD every time. Windows may show a UAC prompt because system-level website protections need administrator access.
 
-### Optional Android ADB hard-block
+A portable `StudyLock.exe` is included in the same artifact for users who prefer not to install it.
 
-The optional ADB checkbox is separate from QR pairing. It can use USB debugging or Android Wireless Debugging to force-stop selected Android packages and temporarily change Do Not Disturb. It requires Android developer/debugging setup and an accessible `adb` executable. Leave it unchecked for the simple Wi-Fi + QR experience.
+## Android companion APK
 
-StudyLock attempts to restore the Android Do Not Disturb mode it read before changing it. ADB can still fail if debugging permission is revoked or the device disconnects.
+The Android project is in `android/`. The **Android companion APK** workflow builds an installable debug APK.
 
-### Study workflow
+1. Open [GitHub Actions](https://github.com/pratiksolanki8080-commits/StudyLock/actions) and open the latest **Android companion APK** workflow run.
+2. Download the **StudyLock-Android-APK** artifact and extract `app-debug.apk`.
+3. Install the APK on your Android phone. Android may ask you to allow installation from the browser or file manager you used.
+4. Open StudyLock and grant **Usage Access**. Allow notifications so Android can show the ongoing monitoring notification.
+5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
+6. Scan the QR code with the phone camera, open the browser page, then tap **Open Android companion**.
+7. Tap **Start phone monitoring** in the APK. Put the phone down.
 
-- Study audio presets: silence, pink noise, rain, wind and stereo binaural tones (headphones required for binaural presets).
-- A 5-minute warmup with the option to continue or switch to Flowtime.
-- An urge gate before ending early.
-- A Parking Lot for distracting thoughts (Ctrl+J) on Windows; thoughts can also be sent from the phone page.
-- Optional 2-minute Active Recall before the completion screen.
-- A completion/reward screen and optional rest activities, including meditation and mini-games.
+### Android accountability alerts
 
----
+When enabled in the desktop app, the Android companion can:
 
-## Install
+- Detect when another app comes to the foreground using Android Usage Access.
+- Detect substantial phone movement while the screen is off using the accelerometer.
+- Report the distraction to the PC so the Windows timer can pause.
+- Repeat the configured spoken accountability lines and escalating vibration until the user returns to StudyLock.
+- Keep a visible foreground-service notification while monitoring.
 
-StudyLock is a Windows desktop app. Use Python 3.10 or newer.
+The default voice reminders are neutral: **“Return to StudyLock.”** and **“Your focus session is still running. Return to StudyLock.”** You can customise both lines, the alert interval, voice and vibration in the desktop app. Sound loudness is still bounded by the phone's TTS/audio settings and vibration hardware; the app does not silently override the phone's system volume.
 
-1. Clone the repository.
-2. Install its Python dependencies.
-3. Start StudyLock. Run PowerShell as Administrator when you want hosts-file, DNS or other elevated Windows protections to apply.
+**Important Android limitation:** an ordinary APK cannot silently prevent its owner from opening Settings, switching apps, force-stopping it or uninstalling it. StudyLock reports and discourages those actions; it is not a device-owner kiosk. Stronger kiosk enforcement needs explicit Android Enterprise/device-owner provisioning, which is not part of this build. Android battery management and manufacturer-specific restrictions can also interrupt monitoring.
+
+## Phone pairing: browser mode
+
+The QR browser companion remains available without installing the APK. It mirrors the Windows timer and reports when the page is hidden or the phone disconnects. It is useful for iPhone and Android users who do not install the companion.
+
+A browser tab cannot take control of the phone operating system. On Android, app pinning can add friction; on iPhone, Guided Access can add friction. Those operating-system features must be enabled by the user.
+
+## Focus session features
+
+- Countdown sessions, Flowtime and a short warmup.
+- Gentle Flow, Deep Lock and Exam Crunch starting profiles.
+- Windows process monitoring, app allowlists and blocked app names, with an EXE file picker in the UI.
+- Website blocklists, strict allowlist mode, keyword filters and Safe Search host rules.
+- Optional CleanBrowsing Family DNS and local proxy filtering.
+- QR phone timer sync, pause-on-breach and optional legacy ADB bridge.
+- Focus sound presets, if-then plan, personal stake and an urge gate.
+- Parking Lot for distracting thoughts, Active Recall checkpoint, session history and recovery breaks.
+- Break Arena with 14 games, including Minesweeper and Word Sprint, plus consolidation rest and guided meditation.
+- Session persistence and sign-in resume.
+
+## What the protection layers can and cannot do
+
+StudyLock aims to create meaningful friction and enforce the rules it can control. It is not kernel-level software and should not be described as tamper-proof.
+
+| Layer | Purpose | Limitation |
+|---|---|---|
+| Windows process watcher | Closes configured distracting processes | An administrator can stop or bypass user-mode monitoring |
+| Windows focus overlay and hotkey suppression | Keeps the session visible and discourages early exit | Not a secure Windows kiosk |
+| Hosts file | Redirects configured domains | Administrators, VPNs and alternate network paths can bypass it |
+| Family DNS | Applies DNS filtering to known adapters | DoH, VPNs and other DNS paths may bypass it |
+| Local proxy | Filters supported proxy-aware traffic | Apps that ignore the system proxy may not be filtered; HTTPS paths are not decrypted |
+| QR browser companion | Detects tab visibility and connection loss | Cannot lock the mobile operating system |
+| Android native companion | Detects app changes and pickup-like movement and alerts the user | Requires permissions and a running foreground service; it does not make the phone kiosk-locked |
+
+## Recovery and safety
+
+Use the normal end-session flow whenever possible. StudyLock saves proxy and DNS backups under:
+
+`%LOCALAPPDATA%\StudyLock`
+
+**Do not delete that folder while StudyLock may have changed network settings.** The backup files may be needed to restore the previous proxy and DNS configuration after a crash or forced shutdown.
+
+The hosts-file entries are scoped between:
+
+`# BEGIN STUDYLOCK`
+
+and
+
+`# END STUDYLOCK`
+
+Unrelated hosts-file entries are not part of the StudyLock block.
+
+## Development
+
+Python 3.10 or newer is required. Install application dependencies with:
 
 ```powershell
-git clone https://github.com/pratiksolanki8080-commits/StudyLock.git
-cd StudyLock
 py -m pip install -r requirements.txt
 py studylock.py
 ```
 
-If the `py` launcher is unavailable, use `python` instead.
-
-Administrator permissions are needed for some network-level protections. The app can still run without them, but hosts-file and Family DNS changes may fail or be unavailable. The program asks before continuing when its initial hosts-file update fails.
-
----
-
-## How the blocking layers work
-
-| Layer | What it does | Important limitation |
-|---|---|---|
-| Process watcher | Terminates configured blocked processes | Best effort; a user with sufficient Windows permissions can stop or bypass it |
-| Windows focus overlay / hotkeys | Keeps the timer prominent and suppresses selected shortcuts | Not a secure Windows kiosk or kernel-level lock |
-| Hosts file | Redirects configured domains locally | Can be edited or bypassed by an administrator, VPN or alternate network path |
-| Family DNS | Applies CleanBrowsing Family DNS to detected network adapters | DNS-over-HTTPS, VPNs, alternate DNS or network changes may bypass it |
-| Local proxy | Applies website allowlist, domain and keyword rules to apps using the Windows user proxy | Some apps ignore the system proxy; HTTPS traffic is encrypted, so URL paths and page content cannot be inspected |
-| Phone heartbeat | Detects the companion leaving the browser page or disconnecting | It detects and pauses the PC timer; it does not lock the phone's operating system |
-
-The layers are intended to add friction and support self-control, not to provide enterprise-grade device management or tamper-proof enforcement.
-
----
-
-## Phone Lock: practical limits and tips
-
-- The phone and PC must be reachable on the same local network. Guest Wi-Fi, router client isolation, firewall policy or a changed LAN address can prevent pairing.
-- The companion runs in a mobile browser. Browser backgrounding, power-saving behaviour and network interruptions can affect heartbeat timing.
-- Android **App Pinning** or iPhone **Guided Access** can make it harder to leave the browser page, but you must enable those operating-system features yourself. StudyLock only displays guidance; it does not enable them.
-- The QR link is a local-network HTTP link protected by a random token. Do not share it with other people on the network. HTTP does not encrypt the traffic against someone able to monitor that LAN.
-- Optional ADB is an additional deterrent, not a guarantee. The user can revoke debugging authorization, disconnect the device or stop the ADB connection.
-
----
-
-## Cleanup and recovery
-
-Use StudyLock's normal session completion or end-session flow whenever possible; it removes StudyLock's hosts-file block and restores proxy and DNS settings from the snapshots it saved before changing them.
-
-**Do not delete `%LOCALAPPDATA%\\StudyLock` while network settings may still be modified.** That folder contains the proxy and DNS backup files used to restore your previous configuration. If StudyLock or Windows stops unexpectedly during a session, keep that folder intact until the previous network settings have been restored.
-
-For the hosts file, StudyLock manages only the section between `# BEGIN STUDYLOCK` and `# END STUDYLOCK` in:
-
-`C:\\Windows\\System32\\drivers\\etc\\hosts`
-
-Do not remove unrelated hosts-file entries.
-
----
-
-## Development checks
-
-Compile all Python modules from the repository root:
+For development, the legacy configuration window remains available with:
 
 ```powershell
-Get-ChildItem -Recurse -Filter *.py | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } | ForEach-Object { py -m py_compile $_.FullName }
+py studylock.py --legacy-ui
 ```
 
-The GitHub Actions workflow also runs compilation and import smoke checks on pushes and pull requests.
+The normal end-user workflow is the packaged Windows installer above. CI checks Python compilation, imports and regression tests. Separate GitHub Actions workflows build the Windows desktop package and Android debug APK.
 
 ---
 
-**Pratik Solanki** · StudyLock
+**StudyLock** · Built for focused work.

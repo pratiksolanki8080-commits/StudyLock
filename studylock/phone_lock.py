@@ -318,6 +318,7 @@ _MOBILE_HTML = r"""<!DOCTYPE html>
 
   <div class="bottom">
     <div class="row-actions">
+      <button class="btn-sm" id="androidBtn">Open Android companion</button>
       <a class="btn-sm" style="text-decoration:none;color:var(--amber);" href="shortcuts://run-shortcut?name=StudyLockOn">iOS Focus Shortcut</a>
       <button class="btn-sm" id="dimBtn">OLED Dim</button>
     </div>
@@ -500,6 +501,11 @@ _MOBILE_HTML = r"""<!DOCTYPE html>
     requestWake();
   });
 
+  document.getElementById("androidBtn").addEventListener("click", () => {
+    const target = "studylock://pair?url=" + encodeURIComponent(window.location.href);
+    window.location.href = target;
+  });
+
   document.getElementById("dimBtn").addEventListener("click", () => {
     dimmed = !dimmed;
     document.body.style.opacity = dimmed ? "0.35" : "1";
@@ -556,6 +562,7 @@ class PhoneLockServer:
         stake_note: str = "",
         port: int = PHONE_PORT,
         on_park: Callable[[str], None] | None = None,
+        android_companion: dict | None = None,
     ) -> None:
         self.port = port
         self.token = secrets.token_hex(16)
@@ -574,12 +581,15 @@ class PhoneLockServer:
             "end_unix": float(end_unix),
             "if_then": if_then or "",
             "stake_note": stake_note or "",
+            "android_companion": dict(android_companion or {}),
             "paired": False,
             "connected": False,
             "breached": False,
             "breach_count": 0,
             "breach_reason": "",
             "last_seen": 0.0,
+            "native_last_seen": 0.0,
+            "native_connected": False,
             "paused": False,
             "ended": False,
             "held": True,
@@ -660,6 +670,12 @@ class PhoneLockServer:
                         self._send_json(200, parent.snapshot_payload())
                         return
 
+                    if parsed.path == "/api/native_heartbeat":
+                        visible = bool(data.get("visible", True))
+                        parent._handle_native_heartbeat(visible)
+                        self._send_json(200, parent.snapshot_payload())
+                        return
+
                     if parsed.path == "/api/breach":
                         reason = str(data.get("reason") or "Phone left StudyLock screen")
                         parent._handle_breach(reason)
@@ -693,6 +709,7 @@ class PhoneLockServer:
             return False, str(e)
 
     def _handle_heartbeat(self, visible: bool) -> None:
+        """Accept browser heartbeats without letting a hidden tab override an active APK."""
         now = time.time()
         with self._lock:
             self._state["paired"] = True
@@ -701,11 +718,36 @@ class PhoneLockServer:
                 # Keep a breach latched until the Windows overlay observes and acknowledges it.
                 self._state["connected"] = True
             else:
+                native_alive = (
+                    bool(self._state.get("native_connected"))
+                    and now - float(self._state.get("native_last_seen") or 0.0) <= 8.0
+                )
+                if native_alive:
+                    # The browser page is expected to be hidden once the native APK opens.
+                    self._state["connected"] = True
+                    return
                 if not self._state["breached"]:
                     self._state["breach_count"] += 1
                 self._state["connected"] = False
                 self._state["breached"] = True
                 self._state["breach_reason"] = "Phone switched away from StudyLock"
+
+    def _handle_native_heartbeat(self, visible: bool) -> None:
+        """The APK reports its own foreground/standby state independently of the QR tab."""
+        now = time.time()
+        with self._lock:
+            self._state["paired"] = True
+            self._state["last_seen"] = now
+            self._state["native_last_seen"] = now
+            self._state["native_connected"] = bool(visible)
+            if visible:
+                self._state["connected"] = True
+            else:
+                if not self._state["breached"]:
+                    self._state["breach_count"] += 1
+                self._state["connected"] = False
+                self._state["breached"] = True
+                self._state["breach_reason"] = "Phone left the StudyLock Android companion"
 
     def _handle_breach(self, reason: str) -> None:
         with self._lock:
