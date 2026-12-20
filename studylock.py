@@ -868,6 +868,8 @@ class SetupUI:
 
 def main() -> None:
     resume = "--resume" in sys.argv
+    legacy_ui = "--legacy-ui" in sys.argv
+
     session = load_session()
     if session and (
         session.get("mode") == "flowtime" or float(session.get("end_unix", 0)) > time.time()
@@ -878,7 +880,38 @@ def main() -> None:
         unlock_cleanup()
     if resume:
         return
-    SetupUI().run()
+
+    if legacy_ui:
+        SetupUI().run()
+        return
+
+    from studylock.pro_ui import run_desktop
+
+    session = run_desktop()
+    if not session:
+        return
+
+    blocked = session.get("blocked_domains") or []
+    extra_hosts = session.get("extra_hosts_lines") or []
+    if blocked or extra_hosts:
+        ok, msg = apply_hosts_block(blocked, extra_hosts)
+        if not ok and not messagebox.askyesno(
+            "StudyLock protection",
+            f"{msg}\\n\\nContinue with the desktop focus session anyway?",
+        ):
+            return
+
+    if session.get("use_family_dns", True):
+        dns_ok, dns_message = apply_family_dns()
+        if not dns_ok:
+            messagebox.showwarning(
+                "StudyLock network protection",
+                f"{dns_message}\\n\\nThe focus timer can still run, but Family DNS was not applied.",
+            )
+
+    save_session(session)
+    install_startup()
+    start_lock_session(session, network_preapplied=True)
 
 
 if __name__ == "__main__":
