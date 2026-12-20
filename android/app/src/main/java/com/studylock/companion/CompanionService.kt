@@ -216,7 +216,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     // The screen may be off during normal focus standby. Keep that state
                     // connected unless the user first picked up the phone or left the app.
                     if (!appVisible && !screenOff) {
-                        returnRequired = true
+                        setReturnRequired(true)
                     }
                     val visible = appVisible || (screenOff && !returnRequired)
                     if (!visible && !screenOff && enabled("app_switch_alarm", true)) {
@@ -286,7 +286,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
             if (now - lastMotionAt > 6500L) {
                 lastMotionAt = now
                 if (enabled("pickup_alarm", true)) {
-                    returnRequired = true
+                    setReturnRequired(true)
                     triggerAlarm()
                     reportBreach("Phone movement detected while the screen was off")
                 }
