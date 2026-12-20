@@ -38,6 +38,32 @@ def is_binaural_preset(kind: str) -> bool:
     return kind in _BINAURAL_SPECS
 
 
+SPOTIFY_URI = "spotify:search:lofi%20focus"
+SPOTIFY_WEB_URL = "https://open.spotify.com/search/lofi%20focus"
+
+
+def launch_spotify() -> str:
+    """Launch Spotify without cmd.exe; return 'desktop', 'web', or 'failed'."""
+    if os.name == "nt":
+        try:
+            # ShellExecuteW asks Windows to resolve the Spotify URI association.
+            # Unlike cmd.exe/start, it does not create a console process.
+            result = ctypes.windll.shell32.ShellExecuteW(
+                None, "open", SPOTIFY_URI, None, None, 1
+            )
+            if int(result) > 32:
+                return "desktop"
+        except Exception:
+            pass
+
+    try:
+        if webbrowser.open(SPOTIFY_WEB_URL, new=2):
+            return "web"
+    except Exception:
+        pass
+    return "failed"
+
+
 def spotify_pause_powershell_command() -> str:
     """Build a PowerShell command that pauses only a playing Spotify media session."""
     return (
