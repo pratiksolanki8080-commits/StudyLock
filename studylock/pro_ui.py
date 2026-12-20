@@ -441,6 +441,148 @@ class StudyLockDesktopApp:
         self._switch(adb, "enable_adb_block", "Enable legacy ADB app blocking", False)
         self._entry(adb, "adb_wireless_addr", "WIRELESS ADB IP:PORT (LEAVE BLANK FOR USB)", "")
 
+        review_page = self._new_page("Review plan")
+        intro = self._card(
+            review_page,
+            "Build memory that lasts",
+            "After an active-recall checkpoint, StudyLock schedules short self-tests for the next day, then 3, 7 and 14 days. "
+            "Try to retrieve the idea before opening your saved note.",
+        )
+        review_due_count = ctk.CTkLabel(intro, text="", text_color=SAGE, font=("Segoe UI", 11, "bold"))
+        review_due_count.pack(anchor="w", pady=(4, 8))
+        due_host = ctk.CTkFrame(intro, fg_color="transparent")
+        due_host.pack(fill="x")
+
+        upcoming_inner = self._card(review_page, "Coming up", "A quick preview of the next reviews on your schedule.")
+        upcoming_host = ctk.CTkFrame(upcoming_inner, fg_color="transparent")
+        upcoming_host.pack(fill="x", pady=(5, 0))
+        mastered_inner = self._card(review_page, "Completed review cycles", "Topics you've successfully retrieved across all four spaced reviews.")
+        mastered_count = ctk.CTkLabel(mastered_inner, text="", text_color=MUTED, font=("Segoe UI", 10))
+        mastered_count.pack(anchor="w", pady=(6, 0))
+
+        def open_recall_note(note_path: str) -> None:
+            target = Path(note_path)
+            if not target.exists():
+                messagebox.showwarning("StudyLock Review", "The saved recall note could not be found.", parent=self.root)
+                return
+            try:
+                webbrowser.open(target.resolve().as_uri())
+            except Exception as exc:
+                messagebox.showerror("StudyLock Review", f"Could not open the recall note.\\n\\n{exc}", parent=self.root)
+
+        def refresh_review_plan() -> None:
+            for host in (due_host, upcoming_host):
+                for child in host.winfo_children():
+                    child.destroy()
+            data = load_review_queue()
+            due_tasks = data["due"]
+            upcoming_tasks = data["upcoming"]
+            review_due_count.configure(
+                text=f"{len(due_tasks)} due now" if due_tasks else "You're caught up. Your next recall will appear here."
+            )
+            mastered_count.configure(text=f"{len(data['mastered'])} topics completed all four review intervals.")
+
+            if not due_tasks:
+                ctk.CTkLabel(
+                    due_host,
+                    text="No reviews due. Use the time for your next planned study block.",
+                    text_color=MUTED,
+                    font=("Segoe UI", 10),
+                ).pack(anchor="w", pady=6)
+            for item in due_tasks:
+                row = ctk.CTkFrame(due_host, fg_color=INPUT, corner_radius=12)
+                row.pack(fill="x", pady=5)
+                title_row = ctk.CTkFrame(row, fg_color="transparent")
+                title_row.pack(fill="x", padx=12, pady=(9, 3))
+                ctk.CTkLabel(
+                    title_row,
+                    text=str(item.get("topic") or "Study topic"),
+                    text_color=TEXT,
+                    font=("Segoe UI", 11, "bold"),
+                ).pack(side="left")
+                ctk.CTkLabel(
+                    title_row,
+                    text=f"Review {int(item.get('stage', 0)) + 1} of 4",
+                    text_color=GOLD,
+                    font=("Segoe UI", 9, "bold"),
+                ).pack(side="right")
+                ctk.CTkLabel(
+                    row,
+                    text="First, explain it from memory. Then open your note and check for gaps.",
+                    text_color=MUTED,
+                    font=("Segoe UI", 9),
+                ).pack(anchor="w", padx=12, pady=(0, 6))
+                actions = ctk.CTkFrame(row, fg_color="transparent")
+                actions.pack(fill="x", padx=9, pady=(0, 8))
+                task_id = str(item.get("id") or "")
+                note_path = str(item.get("note_path") or "")
+                ctk.CTkButton(
+                    actions,
+                    text="Check recall note",
+                    height=30,
+                    fg_color=SURFACE_2,
+                    hover_color="#2A4934",
+                    text_color=TEXT,
+                    font=("Segoe UI", 9, "bold"),
+                    command=lambda p=note_path: open_recall_note(p),
+                ).pack(side="left", padx=3)
+                ctk.CTkButton(
+                    actions,
+                    text="I recalled it",
+                    height=30,
+                    fg_color=SAGE_DARK,
+                    hover_color="#2A4934",
+                    text_color=TEXT,
+                    font=("Segoe UI", 9, "bold"),
+                    command=lambda rid=task_id: mark_review(rid, True),
+                ).pack(side="left", padx=3)
+                ctk.CTkButton(
+                    actions,
+                    text="Needs practice",
+                    height=30,
+                    fg_color="#493126",
+                    hover_color="#654333",
+                    text_color=TEXT,
+                    font=("Segoe UI", 9, "bold"),
+                    command=lambda rid=task_id: mark_review(rid, False),
+                ).pack(side="left", padx=3)
+
+            if not upcoming_tasks:
+                ctk.CTkLabel(
+                    upcoming_host,
+                    text="No future reviews scheduled yet. Complete a session with the recall checkpoint enabled to add one.",
+                    text_color=MUTED,
+                    font=("Segoe UI", 10),
+                    wraplength=800,
+                    justify="left",
+                ).pack(anchor="w", pady=6)
+            for item in upcoming_tasks[:8]:
+                line = ctk.CTkFrame(upcoming_host, fg_color=INPUT, corner_radius=9)
+                line.pack(fill="x", pady=3)
+                ctk.CTkLabel(
+                    line,
+                    text=f"{item.get('due_date', 'Date pending')}   ·   {item.get('topic', 'Study topic')}",
+                    text_color=TEXT,
+                    font=("Segoe UI", 10),
+                ).pack(anchor="w", padx=11, pady=8)
+
+        def mark_review(review_id: str, remembered: bool) -> None:
+            result = record_review_result(review_id, remembered)
+            if result is None:
+                messagebox.showwarning("StudyLock Review", "This review could not be updated. Please try again.", parent=self.root)
+            refresh_review_plan()
+
+        refresh_review_plan()
+
+        ctk.CTkLabel(
+            review_page,
+            text="Spaced intervals are a useful default, not a guarantee of mastery. Adjust by how difficult each recall feels.",
+            text_color=MUTED,
+            font=("Segoe UI", 9),
+            wraplength=820,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 12))
+
         protection = self._new_page("Protection")
         c = self._card(protection, "Windows protection layers", "Choose which layers to apply when a session begins. Some options need administrator rights.")
         self._switch(c, "ban_adult", "Block adult domains through the hosts file", True)
@@ -518,6 +660,7 @@ class StudyLockDesktopApp:
         self.page_title.configure(text={
             "Home": "Good to see you.",
             "Focus": "Shape your session.",
+            "Review plan": "Make yesterday's learning stick.",
             "Websites & apps": "Choose what stays out.",
             "Phone companion": "Keep your phone accountable.",
             "Statistics": "See the work add up.",
@@ -526,6 +669,7 @@ class StudyLockDesktopApp:
         self.page_subtitle.configure(text={
             "Home": "Make the next block count.",
             "Focus": "Small goals. Clear finish lines. A deliberate recovery break.",
+            "Review plan": "Short retrieval checks, spaced over time, instead of rereading everything.",
             "Websites & apps": "Build a study allowlist and remove the usual rabbit holes.",
             "Phone companion": "QR sync for every phone. Native monitoring on Android.",
             "Statistics": "Weekly focus time and a small, honest history of interrupted sessions.",
@@ -646,16 +790,91 @@ class StudyLockDesktopApp:
                 raise ValueError("Enable the QR phone companion before requiring a phone scan.")
             self._save_preferences()
             self.session = session
+            self._stop_tray_icon()
             self.root.destroy()
         except (ValueError, KeyError) as exc:
             messagebox.showerror("StudyLock", str(exc), parent=self.root)
+
+    def _tray_image(self) -> Image.Image:
+        try:
+            raw = _resource_path("assets", "studylock-logo.webp.b64").read_text(encoding="ascii")
+            return Image.open(BytesIO(base64.b64decode(raw))).convert("RGBA").resize((64, 64))
+        except Exception:
+            image = Image.new("RGBA", (64, 64), (13, 23, 18, 255))
+            draw = ImageDraw.Draw(image)
+            draw.rounded_rectangle((6, 6, 58, 58), radius=13, fill=(32, 58, 42, 255))
+            draw.text((22, 16), "S", fill=(167, 197, 165, 255))
+            return image
+
+    def _start_tray_icon(self) -> None:
+        if self._tray_icon is not None or self._tray_unavailable:
+            return
+        try:
+            menu = pystray.Menu(
+                pystray.MenuItem("Open StudyLock", self._tray_open, default=True),
+                pystray.MenuItem("Quit StudyLock", self._tray_quit),
+            )
+            self._tray_icon = pystray.Icon(
+                "StudyLock",
+                self._tray_image(),
+                "StudyLock · Focus system",
+                menu,
+            )
+            self._tray_icon.run_detached()
+        except Exception:
+            self._tray_icon = None
+            self._tray_unavailable = True
+
+    def _tray_open(self, _icon=None, _item=None) -> None:
+        try:
+            self.root.after(0, self._restore_from_tray)
+        except tk.TclError:
+            pass
+
+    def _restore_from_tray(self) -> None:
+        try:
+            self.root.deiconify()
+            self.root.state("zoomed")
+            self.root.lift()
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+
+    def _tray_quit(self, _icon=None, _item=None) -> None:
+        try:
+            self.root.after(0, self._quit_app)
+        except tk.TclError:
+            pass
+
+    def _stop_tray_icon(self) -> None:
+        icon = self._tray_icon
+        self._tray_icon = None
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:
+                pass
 
     def _close(self) -> None:
         try:
             self._save_preferences()
         except OSError:
             pass
+        # The window close button hides the app; use the tray menu to quit it.
+        if self._tray_icon is None and not self._tray_unavailable:
+            self._start_tray_icon()
+        if self._tray_icon is None:
+            self.root.iconify()
+            return
+        self.root.withdraw()
+
+    def _quit_app(self) -> None:
+        try:
+            self._save_preferences()
+        except OSError:
+            pass
         self.session = None
+        self._stop_tray_icon()
         self.root.destroy()
 
     def run(self) -> dict | None:
