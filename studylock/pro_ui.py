@@ -242,11 +242,16 @@ class StudyLockDesktopApp:
         ctk.CTkLabel(hero_in, text="One session. One clear finish line.", text_color=TEXT, font=("Segoe UI", 25, "bold")).pack(anchor="w", pady=(8, 4))
         ctk.CTkLabel(hero_in, text="StudyLock blocks the distractions you choose, keeps your timer visible, and helps you return when attention slips.", text_color=MUTED, font=("Segoe UI", 11), wraplength=760, justify="left").pack(anchor="w")
 
+        profile_label = {
+            "gentle": "Gentle Flow",
+            "deep": "Deep Lock",
+            "crunch": "Exam Crunch",
+        }.get(str(self.prefs.get("profile", "deep")), "Deep Lock")
         row = ctk.CTkFrame(home, fg_color="transparent")
         row.pack(fill="x", pady=(0, 12))
         for title, value, subtitle in [
             ("THIS WEEK", f"{int(stats.get('weekly_minutes', 0)):,} min", "Protected focus time"),
-            ("ACTIVE PROFILE", "Deep Lock", "Customisable protection"),
+            ("ACTIVE PROFILE", profile_label, "Customisable protection"),
             ("YOUR DATA", "On this PC", "No account required"),
         ]:
             tile = ctk.CTkFrame(row, fg_color=SURFACE, corner_radius=14, border_width=1, border_color=BORDER)
@@ -288,6 +293,7 @@ class StudyLockDesktopApp:
         ctk.CTkLabel(custom_row, text="Or custom duration in minutes", text_color=MUTED, font=("Segoe UI", 10)).pack(side="left")
         self._entry(custom_row, "custom_minutes", "", "", "e.g. 75")
         self.entries_custom = self._entries["custom_minutes"]
+        self.entries_custom.delete(0, "end")
         self.entries_custom.configure(width=100)
         ctk.CTkLabel(focus, text="A session is only as good as the next action. Keep the goal small and specific.", text_color="#87968B", font=("Segoe UI", 9)).pack(anchor="w", pady=(10, 0))
 
