@@ -322,7 +322,7 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         )
         card(
             "Music (Spotify)",
-            "Opens the Spotify desktop app; StudyLock pauses Spotify when the break ends. Web Player needs manual pause.",
+            "Opens Spotify so you can choose and play music. The desktop app is paused at break end; Web Player needs manual pause.",
             open_spotify,
         )
 
