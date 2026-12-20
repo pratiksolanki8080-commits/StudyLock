@@ -49,7 +49,7 @@ The Windows workflow packages StudyLock as a windowed executable and an Inno Set
 
 After installation, launch it from the desktop shortcut or Start menu. You do not need to open PowerShell or CMD every time. Windows may show a UAC prompt because system-level website protections need administrator access.
 
-**Window behaviour:** StudyLock opens maximised. Use **Minimize to tray** to put its icon in the Windows notification area beside the clock; there is no floating timer/pill bar on the desktop. Clicking the window's **X** exits StudyLock completely and removes its tray icon. While minimised, right-click the tray icon and choose **Open StudyLock** or **Quit StudyLock**.
+**Window behaviour:** StudyLock maximises after the Windows window is created, rather than relying on an early startup resize. On the dashboard, use **Minimize to tray** to put its icon in the Windows notification area beside the clock; right-click it to choose **Open StudyLock** or **Quit StudyLock**. During an active focus lock, a separate StudyLock tray icon remains available to bring the full-screen focus screen back. The focus screen itself stays full-screen while a session is active so minimising it cannot expose the desktop as an unrestricted break. There is no floating timer/pill bar. Closing the dashboard with **X** quits StudyLock.
 
 A portable `StudyLock.exe` is included in the same artifact for users who prefer not to install it.
 
@@ -113,9 +113,11 @@ The end-of-day review asks what helped or got in the way and asks for tomorrow's
 
 ## Protected short breaks and Spotify
 
-On **Home → Session rhythm**, enable **Take protected short breaks during long sessions** and set the interval and rest length. The defaults are a 5-minute rest after every 30 minutes of focused work. For a 60-minute session, this means a protected rest halfway through, then the configured final rest before the app unlocks.
+Open **Home → Breaks & recovery** or select **Focus** in the left sidebar. Under **Breaks & recovery**, enable **Enable automatic protected short rests**, set **Focus minutes between short rests** (default 30) and **Short protected rest** (default 5). The optional final protected rest is configured immediately below (default 8 minutes). For a 60-minute countdown, the expected sequence is 30 minutes of focus, 5 minutes of protected rest, then the remaining 30 minutes of focus, followed by the final rest before unlocking. The focus screen also displays a live **NEXT PROTECTED REST IN** countdown while short rests are enabled.
 
 The rest screen is a full-screen shield inside the existing focus window. It pauses the focus countdown, but keeps the site's proxy/host rules, app allowlist/process watcher and phone monitoring active. It does not open the old Break Arena, games or a free-use desktop. The user can return to focus early; otherwise the rest ends automatically.
+
+The **Parking Lot** is opened with the header button or **Ctrl+J**. It remains open after **Save thought**, shows the recently saved items, and displays an explicit save confirmation. Use **Done**, **Esc**, or the window close button to dismiss it.
 
 **Spotify:** choose **Open Spotify** on the protected-rest screen. StudyLock asks Windows to open the native Spotify desktop app through its registered URI (without launching CMD or PowerShell). If Windows has no Spotify URI association, it falls back to Spotify's web player. During rest, Spotify's delivery domains are temporarily added to the local strict allowlist, then removed when focus resumes. The app allowlist temporarily permits `Spotify.exe` only if the user has not explicitly blocked it.
 
