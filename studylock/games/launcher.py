@@ -86,10 +86,13 @@ def open_game_launcher(break_minutes: int = 8) -> None:
 
     def show_break_over() -> None:
         state["rest_active"] = False
+        spotify_pause_confirmed = False
+        if state.get("spotify_native"):
+            # The break ends on the first 500 ms timer tick after the deadline.
+            # Ask the native Spotify session to pause and wait for Windows' result.
+            spotify_pause_confirmed = pause_spotify_media()
         stop_sounds()
         play_once("bowl")
-        if state.get("spotify_native"):
-            pause_spotify_media()
         for w in list(state["children"]):
             try:
                 w.destroy()
@@ -102,7 +105,19 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         tk.Label(card, text="Break complete", font=("Segoe UI", 20, "bold"), fg=SAGE, bg=CARD).pack()
         tk.Label(
             card,
-            text="Memory consolidated and media stopped. Ready for your next block.",
+            text=(
+                "Spotify paused. Ready for your next block."
+                if spotify_pause_confirmed
+                else (
+                    "Break ended. Windows did not confirm a Spotify pause; check the player."
+                    if state.get("spotify_native")
+                    else (
+                        "Break ended. Spotify Web Player needs to be paused manually."
+                        if state.get("spotify_opened")
+                        else "Break complete. Ready for your next block."
+                    )
+                )
+            ),
             font=("Segoe UI", 11),
             fg=MUTED,
             bg=CARD,
