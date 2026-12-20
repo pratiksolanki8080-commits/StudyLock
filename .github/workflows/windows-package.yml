@@ -35,7 +35,7 @@ jobs:
 
       - name: Package StudyLock as a windowed Windows application
         shell: pwsh
-        run: pyinstaller --noconfirm --clean --windowed --onefile --uac-admin --name StudyLock --icon assets/StudyLock.ico --add-data "assets;assets" --collect-all customtkinter --collect-all qrcode --collect-all PIL --collect-submodules studylock --hidden-import keyboard --hidden-import psutil studylock.py
+        run: pyinstaller --noconfirm --clean --windowed --onefile --uac-admin --name StudyLock --icon assets/StudyLock.ico --add-data "assets;assets" --collect-all customtkinter --collect-all qrcode --collect-all PIL --collect-all pystray --collect-submodules studylock --hidden-import keyboard --hidden-import psutil --hidden-import win32api --hidden-import win32con --hidden-import win32event --hidden-import win32gui --hidden-import win32timezone --hidden-import pywintypes studylock.py
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
