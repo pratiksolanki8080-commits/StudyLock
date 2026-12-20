@@ -253,6 +253,14 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
             session["phone_lock_wait_on_resume"] = False
         save_session(session)
 
+    def on_break_state(active: bool) -> None:
+        """Allow Spotify delivery domains only while the protected rest screen is active."""
+        if _PROXY is not None:
+            try:
+                _PROXY.set_rest_music_access(bool(active))
+            except Exception:
+                pass
+
     def on_unlock(result: dict) -> None:
         held = bool(result.get("held", True))
         parked = result.get("parking_lot") or []
@@ -283,12 +291,6 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
             enable_recall=bool(session.get("enable_recall", True)),
             phone_breaches=phone_breaches,
         )
-        if session.get("ultimate") and held:
-            from studylock.games import open_game_launcher
-
-            b_mins = result.get("computed_break_minutes") or session.get("break_minutes") or 8
-            open_game_launcher(int(b_mins))
-
     StudyOverlay(
         end_unix,
         pw_hash,
@@ -306,6 +308,13 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
         blocked_keywords=blocked_keywords,
         on_extend=on_extend,
         on_timer_sync=on_timer_sync,
+        break_interval_minutes=int(session.get("break_interval_minutes") or 0),
+        break_duration_minutes=int(session.get("break_duration_minutes") or 5),
+        final_break_minutes=(
+            int(session.get("break_minutes") or 8)
+            if bool(session.get("ultimate", True)) else 0
+        ),
+        on_break_state=on_break_state,
         phone_lock=_PHONE_SERVER,
         adb_blocker=_ADB_BLOCKER,
         require_phone_lock=require_phone_lock,
@@ -314,13 +323,13 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
 
 
 class SetupUI:
-    BG = "#0E1014"
-    CARD = "#161920"
-    FG = "#EAE6DF"
-    MUTED = "#9AA0A6"
-    ACCENT = "#81B29A"
-    AMBER = "#D4A373"
-    INPUT = "#1E222B"
+    BG = "#0A100D"
+    CARD = "#121D17"
+    FG = "#F2F0E9"
+    MUTED = "#A1ADA3"
+    ACCENT = "#A7C5A5"
+    AMBER = "#E0B05C"
+    INPUT = "#0D1712"
 
     def __init__(self) -> None:
         self.root = tk.Tk()

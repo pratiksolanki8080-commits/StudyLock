@@ -5,13 +5,13 @@ import tkinter as tk
 
 from studylock.session import record_session_stats, save_recall_note
 
-BG = "#0E1014"
-CARD = "#161920"
-INPUT = "#1E222B"
+BG = "#0A100D"
+CARD = "#121D17"
+INPUT = "#0D1712"
 FG = "#EAE6DF"
 MUTED = "#9AA0A6"
-AMBER = "#D4A373"
-SAGE = "#81B29A"
+AMBER = "#E0B05C"
+SAGE = "#A7C5A5"
 
 
 def show_active_recall_prompt(block_name: str, duration_sec: int = 120) -> str | None:

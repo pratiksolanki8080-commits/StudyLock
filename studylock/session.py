@@ -10,6 +10,8 @@ import time
 import uuid
 from pathlib import Path
 
+from studylock.process_utils import hidden_subprocess_kwargs
+
 APP_NAME = "StudyLock"
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / APP_NAME
 STATE_FILE = STATE_DIR / "session.json"
@@ -23,6 +25,7 @@ STARTUP_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / (
     r"Microsoft\Windows\Start Menu\Programs\Startup"
 )
 STARTUP_BAT = STARTUP_DIR / "StudyLock_resume.bat"
+STARTUP_VBS = STARTUP_DIR / "StudyLock_resume.vbs"
 TASK_NAME = "StudyLockResume"
 
 HOSTS_PATH = Path(r"C:\Windows\System32\drivers\etc\hosts")
@@ -84,16 +87,32 @@ def adjust_phone_pause_for_resume(session: dict, now: float | None = None) -> bo
     return True
 
 
-def install_startup() -> None:
-    """Install elevated Task Scheduler resume task (falls back to Startup .bat if non-admin)."""
-    exe = sys.executable
-    script = str(Path(__file__).resolve().parent.parent / "studylock.py")
+def _resume_executable() -> str:
+    """Prefer pythonw for source installs so login resume never flashes a console."""
     if getattr(sys, "frozen", False):
-        tr = f'"{exe}" --resume'
-        fallback_line = f'@echo off\r\n"{exe}" --resume\r\n'
-    else:
-        tr = f'"{exe}" "{script}" --resume'
-        fallback_line = f'@echo off\r\n"{exe}" "{script}" --resume\r\n'
+        return sys.executable
+    executable = Path(sys.executable)
+    if executable.name.casefold() in ("python.exe", "python3.exe"):
+        pythonw = executable.with_name("pythonw.exe")
+        if pythonw.exists():
+            return str(pythonw)
+    return sys.executable
+
+
+def _startup_vbs(command: str) -> str:
+    """Return a WSH script that launches a command hidden, without a .bat/CMD window."""
+    escaped = command.replace('"', '""')
+    return (
+        'Set WshShell = CreateObject("WScript.Shell")\r\n'
+        f'WshShell.Run "{escaped}", 0, False\r\n'
+    )
+
+
+def install_startup() -> None:
+    """Install Task Scheduler resume; use a hidden WSH fallback if scheduler creation fails."""
+    exe = _resume_executable()
+    script = str(Path(__file__).resolve().parent.parent / "studylock.py")
+    command = f'"{exe}" --resume' if getattr(sys, "frozen", False) else f'"{exe}" "{script}" --resume'
     try:
         p = subprocess.run(
             [
@@ -102,7 +121,7 @@ def install_startup() -> None:
                 "/tn",
                 TASK_NAME,
                 "/tr",
-                tr,
+                command,
                 "/sc",
                 "ONLOGON",
                 "/rl",
@@ -113,12 +132,12 @@ def install_startup() -> None:
             text=True,
             check=False,
             timeout=10,
+            **hidden_subprocess_kwargs(),
         )
         if p.returncode == 0:
-            # Remove legacy non-elevated .bat if present
-            if STARTUP_BAT.exists():
+            for legacy_path in (STARTUP_BAT, STARTUP_VBS):
                 try:
-                    STARTUP_BAT.unlink()
+                    legacy_path.unlink(missing_ok=True)
                 except Exception:
                     pass
             return
@@ -127,8 +146,9 @@ def install_startup() -> None:
 
     try:
         STARTUP_DIR.mkdir(parents=True, exist_ok=True)
-        line = f'@echo off\r\n"{exe}" "{script}" --resume\r\n'
-        STARTUP_BAT.write_text(line, encoding="utf-8")
+        STARTUP_VBS.write_text(_startup_vbs(command), encoding="utf-8")
+        # Remove any older batch fallback so it cannot flash CMD at sign-in.
+        STARTUP_BAT.unlink(missing_ok=True)
     except Exception:
         pass
 
@@ -140,14 +160,15 @@ def remove_startup() -> None:
             capture_output=True,
             check=False,
             timeout=10,
+            **hidden_subprocess_kwargs(),
         )
     except Exception:
         pass
-    try:
-        if STARTUP_BAT.exists():
-            STARTUP_BAT.unlink()
-    except Exception:
-        pass
+    for startup_file in (STARTUP_BAT, STARTUP_VBS):
+        try:
+            startup_file.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 def apply_hosts_block(
@@ -192,7 +213,7 @@ def apply_hosts_block(
         return False, f"Could not write hosts: {e}"
 
     try:
-        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False)
+        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False, **hidden_subprocess_kwargs())
     except Exception:
         pass
     return True, "Website blocks applied."
@@ -203,7 +224,7 @@ def remove_hosts_block() -> None:
         original = HOSTS_PATH.read_text(encoding="utf-8", errors="ignore")
         cleaned = _strip_studylock_block(original)
         HOSTS_PATH.write_text(cleaned.rstrip() + "\n", encoding="utf-8")
-        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False)
+        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False, **hidden_subprocess_kwargs())
     except Exception:
         pass
 

@@ -11,7 +11,15 @@ from typing import Callable
 
 from studylock.phone_lock import draw_qr_on_canvas
 from studylock.session import load_parking_lot, save_parking_lot
-from studylock.sounds import AUDIO_PRESETS, is_binaural_preset, play_loop, play_once, stop_sounds
+from studylock.sounds import (
+    AUDIO_PRESETS,
+    is_binaural_preset,
+    launch_spotify,
+    pause_spotify_media,
+    play_loop,
+    play_once,
+    stop_sounds,
+)
 
 try:
     import keyboard
@@ -27,14 +35,16 @@ try:
 except Exception:
     HAS_PSUTIL = False
 
-BG = "#0E1014"
-CARD = "#161920"
-INPUT = "#1E222B"
-FG = "#EAE6DF"
-MUTED = "#9AA0A6"
-AMBER = "#D4A373"
-SAGE = "#81B29A"
-DANGER = "#E07A5F"
+BG = "#0A100D"
+CARD = "#121D17"
+INPUT = "#0D1712"
+FG = "#F2F0E9"
+MUTED = "#A1ADA3"
+AMBER = "#E0B05C"
+SAGE = "#A7C5A5"
+DANGER = "#DB7D70"
+
+REST_ALLOWED_PROCESSES = {"spotify.exe"}
 
 ESSENTIAL_PROCS = {
     "python.exe",
@@ -116,6 +126,10 @@ class StudyOverlay:
         blocked_keywords: list[str] | None = None,
         on_extend: Callable[[float, str], None] | None = None,
         on_timer_sync: Callable[[float, float, str, bool, bool], None] | None = None,
+        break_interval_minutes: int = 0,
+        break_duration_minutes: int = 5,
+        final_break_minutes: int = 0,
+        on_break_state: Callable[[bool], None] | None = None,
         phone_lock=None,
         adb_blocker=None,
         require_phone_lock: bool = False,
@@ -131,6 +145,22 @@ class StudyOverlay:
         self.on_unlock = on_unlock
         self.on_extend = on_extend
         self.on_timer_sync = on_timer_sync
+        self.on_break_state = on_break_state
+        self.break_interval_seconds = max(0, int(break_interval_minutes)) * 60
+        self.break_duration_seconds = max(60, int(break_duration_minutes) * 60)
+        self.final_break_seconds = max(0, int(final_break_minutes)) * 60
+        self._next_break_elapsed = float(self.break_interval_seconds)
+        self._paused_break_seconds = 0.0
+        self._break_active = False
+        self._break_final = False
+        self._break_started_unix = 0.0
+        self._break_end_unix = 0.0
+        self._break_saved_elapsed = 0.0
+        self._break_saved_remaining = 0.0
+        self._break_frame: tk.Frame | None = None
+        self._break_timer_lbl: tk.Label | None = None
+        self._break_status_lbl: tk.Label | None = None
+        self._break_spotify_native = False
         self.block_name = block_name or "Study block"
         self.if_then = if_then or ""
         self.stake_note = stake_note or ""
@@ -168,6 +198,7 @@ class StudyOverlay:
         self.root.attributes("-fullscreen", True)
         self.root.attributes("-topmost", True)
         self.root.protocol("WM_DELETE_WINDOW", lambda: None)
+        self.root.bind("<FocusIn>", lambda _event: self._ensure_fullscreen())
 
         self._pill_win: tk.Toplevel | None = None
         self._pill_time_lbl: tk.Label | None = None
@@ -293,20 +324,6 @@ class StudyOverlay:
             font=("Segoe UI", 9, "bold"),
         )
         self.park_btn.pack(side="left", padx=4)
-
-        if self.allowed_apps:
-            tk.Button(
-                right_top,
-                text="Focus Pill (Use Allowed Apps)",
-                command=self._enter_pill_mode,
-                bg=SAGE,
-                fg="#0E1014",
-                activebackground="#6FA088",
-                relief="flat",
-                padx=12,
-                pady=6,
-                font=("Segoe UI", 9, "bold"),
-            ).pack(side="left", padx=4)
 
         center = tk.Frame(self.root, bg=BG)
         center.place(relx=0.5, rely=0.47, anchor="center")
@@ -1182,7 +1199,7 @@ class StudyOverlay:
         ).pack(pady=(12, 0))
 
     def _finish_flowtime(self) -> None:
-        elapsed_min = max(1, int((time.time() - self.start_unix) // 60))
+        elapsed_min = max(1, int(self._elapsed() // 60))
         if elapsed_min < 25:
             rest_min = 5
         elif elapsed_min < 50:
@@ -1191,7 +1208,10 @@ class StudyOverlay:
             rest_min = 12
         else:
             rest_min = 15
-        self._finish(held=True, computed_break_minutes=rest_min)
+        if self.final_break_seconds > 0:
+            self._start_protected_break(rest_min, final=True)
+        else:
+            self._finish(held=True)
 
     def _block_keys(self) -> None:
         for seq in ("<Alt-F4>", "<Control-Escape>", "<Escape>"):
@@ -1217,7 +1237,264 @@ class StudyOverlay:
         return max(0.0, self.end_unix - time.time())
 
     def _elapsed(self) -> float:
-        return max(0.0, time.time() - self.start_unix)
+        if self.mode == "countdown":
+            # Countdown progress is derived from remaining focus time. This excludes
+            # both protected rests and phone-breach pauses (which extend end_unix).
+            return max(0.0, min(self.total, self.total - self._remaining()))
+        return max(0.0, time.time() - self.start_unix - self._paused_break_seconds)
+
+    def _ensure_fullscreen(self, take_focus: bool = False) -> None:
+        if getattr(self, "_finished", False) or getattr(self, "_in_pill_mode", False):
+            return
+        try:
+            self.root.deiconify()
+            self.root.attributes("-fullscreen", True)
+            self.root.attributes("-topmost", True)
+            if take_focus:
+                self.root.lift()
+                self.root.focus_force()
+        except tk.TclError:
+            pass
+
+    def _start_protected_break(self, duration_minutes: int, *, final: bool) -> None:
+        if self._finished or self._break_active:
+            return
+        now = time.time()
+        duration_seconds = max(60, int(duration_minutes) * 60)
+        self._break_active = True
+        self._break_final = bool(final)
+        self._break_started_unix = now
+        self._break_end_unix = now + duration_seconds
+        self._break_saved_elapsed = self._elapsed()
+        self._break_saved_remaining = self._remaining()
+        self._break_spotify_native = False
+
+        if self.on_break_state is not None:
+            try:
+                self.on_break_state(True)
+            except Exception:
+                pass
+        if self.phone_lock is not None:
+            try:
+                self.phone_lock.update_session(
+                    start_unix=self.start_unix,
+                    end_unix=self.end_unix,
+                    mode=self.mode,
+                    paused=True,
+                )
+            except Exception:
+                pass
+
+        # A full-screen shield sits above the focus UI, so the old timer controls
+        # cannot be clicked while the user is resting.
+        shield = tk.Frame(self.root, bg=BG)
+        shield.place(relx=0, rely=0, relwidth=1, relheight=1)
+        shield.lift()
+        frame = tk.Frame(
+            shield,
+            bg=CARD,
+            padx=38,
+            pady=30,
+            highlightbackground=SAGE,
+            highlightthickness=1,
+        )
+        frame.place(relx=0.5, rely=0.5, anchor="center", width=720, height=500)
+        self._break_frame = shield
+
+        tk.Label(
+            frame,
+            text="PROTECTED REST",
+            font=("Segoe UI", 10, "bold"),
+            fg=AMBER,
+            bg=CARD,
+        ).pack()
+        tk.Label(
+            frame,
+            text="Step away from the work, not into a distraction spiral.",
+            font=("Segoe UI", 21, "bold"),
+            fg=FG,
+            bg=CARD,
+            wraplength=620,
+            justify="center",
+        ).pack(pady=(9, 8))
+        tk.Label(
+            frame,
+            text=(
+                "Your focus lock is still active. Website and app rules remain on. "
+                "Use this time for water, a stretch, resting your eyes, or music."
+            ),
+            font=("Segoe UI", 11),
+            fg=MUTED,
+            bg=CARD,
+            wraplength=610,
+            justify="center",
+        ).pack(pady=(0, 14))
+
+        timer = tk.Label(
+            frame,
+            text="05:00",
+            font=("Consolas", 40, "bold"),
+            fg=SAGE,
+            bg=CARD,
+        )
+        timer.pack(pady=(0, 8))
+        self._break_timer_lbl = timer
+        status = tk.Label(
+            frame,
+            text="The timer resumes automatically when this rest ends.",
+            font=("Segoe UI", 9),
+            fg=MUTED,
+            bg=CARD,
+            wraplength=600,
+        )
+        status.pack(pady=(0, 16))
+        self._break_status_lbl = status
+
+        actions = tk.Frame(frame, bg=CARD)
+        actions.pack()
+        tk.Button(
+            actions,
+            text="♫  Open Spotify",
+            command=self._open_break_spotify,
+            bg=SAGE,
+            fg="#0B140E",
+            activebackground="#8DB58F",
+            relief="flat",
+            padx=18,
+            pady=10,
+            font=("Segoe UI", 11, "bold"),
+        ).pack(side="left", padx=6)
+        tk.Button(
+            actions,
+            text="Return to focus now",
+            command=self._end_protected_break,
+            bg=INPUT,
+            fg=FG,
+            activebackground=INPUT,
+            relief="flat",
+            padx=18,
+            pady=10,
+            font=("Segoe UI", 10, "bold"),
+        ).pack(side="left", padx=6)
+
+        tk.Label(
+            frame,
+            text="No games or social feeds during this rest. Spotify desktop is allowed temporarily; other app rules stay active.",
+            font=("Segoe UI", 9),
+            fg=MUTED,
+            bg=CARD,
+            wraplength=610,
+        ).pack(pady=(17, 0))
+
+        self._last_tick_unix = now
+        self._ensure_fullscreen()
+        self.root.after(0, self._tick)
+
+    def _open_break_spotify(self) -> None:
+        # Drop the overlay's topmost flag before asking Windows to foreground
+        # Spotify; otherwise the fullscreen shield can cover the player window.
+        try:
+            self.root.attributes("-topmost", False)
+        except tk.TclError:
+            pass
+        result = launch_spotify()
+        self._break_spotify_native = result == "desktop"
+        if self._break_status_lbl is None:
+            return
+        if result == "desktop":
+            self._break_status_lbl.config(
+                text="Spotify desktop opened. It will be paused when this protected rest ends.",
+                fg=SAGE,
+            )
+        elif result == "web":
+            self._break_status_lbl.config(
+                text="Spotify Web Player opened. Your browser must be on Allowed apps; pause it manually at rest end.",
+                fg=AMBER,
+            )
+        else:
+            self._break_status_lbl.config(
+                text="Spotify could not be opened. Check its installation or your default browser.",
+                fg=DANGER,
+            )
+            self._ensure_fullscreen(take_focus=True)
+            return
+
+        # The shield remains active behind Spotify; app/site guards remain active.
+        # Focus is restored by _end_protected_break when the rest timer expires.
+
+    def _end_protected_break(self) -> None:
+        if not self._break_active or self._finished:
+            return
+        now = time.time()
+        duration = max(0.0, now - self._break_started_unix)
+        final_break = self._break_final
+        was_spotify_native = self._break_spotify_native
+        spotify_confirmed = False
+        if was_spotify_native:
+            spotify_confirmed = pause_spotify_media()
+        self._break_spotify_native = False
+        stop_sounds()
+
+        self._paused_break_seconds += duration
+        if self.mode != "flowtime":
+            self.end_unix = now + self._break_saved_remaining
+        self._break_active = False
+        self._break_final = False
+
+        if self._break_frame is not None:
+            try:
+                self._break_frame.destroy()
+            except tk.TclError:
+                pass
+        self._break_frame = None
+        self._break_timer_lbl = None
+        self._break_status_lbl = None
+
+        if self.on_break_state is not None:
+            try:
+                self.on_break_state(False)
+            except Exception:
+                pass
+        if self.phone_lock is not None:
+            try:
+                self.phone_lock.update_session(
+                    start_unix=self.start_unix,
+                    end_unix=self.end_unix,
+                    mode=self.mode,
+                    paused=False,
+                )
+            except Exception:
+                pass
+
+        self._ensure_fullscreen(take_focus=True)
+
+        if final_break:
+            self._finish(held=True, computed_break_minutes=max(1, int(round(duration / 60.0))))
+            return
+
+        self._next_break_elapsed += self.break_interval_seconds
+        self._last_tick_unix = now
+        if was_spotify_native and not spotify_confirmed:
+            self._show_nudge("Windows did not confirm Spotify was paused.")
+        self.root.after(100, self._tick)
+
+    def _tick_protected_break(self) -> None:
+        now = time.time()
+        if self.phone_lock is not None:
+            self._sync_phone_state(0.0)
+        left = max(0, int(self._break_end_unix - now + 0.999))
+        if self._break_timer_lbl is not None:
+            minutes, seconds = divmod(left, 60)
+            try:
+                self._break_timer_lbl.config(text=f"{minutes:02d}:{seconds:02d}")
+            except tk.TclError:
+                pass
+        if left <= 0:
+            self._end_protected_break()
+            return
+        self.root.after(500, self._tick)
+
+
 
     @staticmethod
     def _fmt(secs: float) -> str:
@@ -1265,10 +1542,16 @@ class StudyOverlay:
                         self._show_nudge(f"Blocked keyword detected ('{kw}') — returning to focus.")
                         break
 
-            if self._in_pill_mode and self.allowed_apps and HAS_PSUTIL and pid:
+            if self.allowed_apps and HAS_PSUTIL and pid:
                 try:
                     pname = psutil.Process(pid).name()
-                    if not self._is_allowed_proc(pname):
+                    norm = self._normalize(pname)
+                    rest_music_allowed = (
+                        self._break_active
+                        and norm in REST_ALLOWED_PROCESSES
+                        and norm not in self.blocked_apps
+                    )
+                    if not self._is_allowed_proc(pname) and not rest_music_allowed:
                         _minimize_hwnd(hwnd)
                         self._show_nudge(f"App not on allow list: {pname}")
                 except Exception:
@@ -1299,7 +1582,11 @@ class StudyOverlay:
                 self.urge_count += 1
                 play_once("bowl")
 
-        if timer_frozen:
+        break_active = bool(getattr(self, "_break_active", False))
+        if break_active:
+            timer_frozen = True
+
+        if timer_frozen and not break_active:
             if self.mode == "flowtime":
                 self.start_unix += dt
             else:
@@ -1308,9 +1595,12 @@ class StudyOverlay:
         # Persist on pause/resume edges and every 5 seconds while paused so --resume
         # does not discard a long phone-breach pause after a PC restart.
         should_persist_timer = (
-            timer_frozen != self._was_timer_frozen
-            or paired != self._was_phone_paired
-            or (timer_frozen and self._tick_n % 10 == 0)
+            not break_active
+            and (
+                timer_frozen != self._was_timer_frozen
+                or paired != self._was_phone_paired
+                or (timer_frozen and self._tick_n % 10 == 0)
+            )
         )
         if should_persist_timer and self.on_timer_sync is not None:
             try:
@@ -1370,6 +1660,10 @@ class StudyOverlay:
     def _tick(self) -> None:
         if self._finished or self._warmup_prompt_open:
             return
+        if self._break_active:
+            self._tick_n += 1
+            self._tick_protected_break()
+            return
         self._tick_n += 1
         now = time.time()
         dt = max(0.0, now - self._last_tick_unix)
@@ -1384,13 +1678,39 @@ class StudyOverlay:
             done = min(1.0, (elapsed % 3600.0) / 3600.0)
             suffix = " (PAUSED)" if frozen else ""
             self.progress_lbl.config(text=f"Flowing · {int(elapsed // 60)} min studied so far{suffix}")
+            if (
+                not frozen
+                and self.break_interval_seconds > 0
+                and elapsed >= self._next_break_elapsed
+            ):
+                self._start_protected_break(
+                    max(1, int(round(self.break_duration_seconds / 60.0))),
+                    final=False,
+                )
+                return
         else:
             left = self._remaining()
             if left <= 0 and not frozen:
                 if self.is_warmup:
                     self._open_warmup_prompt()
                     return
-                self._finish(held=True)
+                if self.final_break_seconds > 0:
+                    self._start_protected_break(
+                        max(1, int(round(self.final_break_seconds / 60.0))),
+                        final=True,
+                    )
+                else:
+                    self._finish(held=True)
+                return
+            if (
+                not frozen
+                and self.break_interval_seconds > 0
+                and self._elapsed() >= self._next_break_elapsed
+            ):
+                self._start_protected_break(
+                    max(1, int(round(self.break_duration_seconds / 60.0))),
+                    final=False,
+                )
                 return
             disp = self._fmt(left)
             short_disp = self._fmt_short(left)
@@ -1422,11 +1742,8 @@ class StudyOverlay:
             except Exception:
                 pass
 
-        if not self._in_pill_mode and self._tick_n % 6 == 0:
-            try:
-                self.root.attributes("-topmost", True)
-            except Exception:
-                pass
+        if self._tick_n % 6 == 0:
+            self._ensure_fullscreen()
 
         self.root.after(500, self._tick)
 
@@ -1489,5 +1806,8 @@ class StudyOverlay:
         threading.Thread(target=self._watch_loop, daemon=True).start()
         if self.require_phone_lock and self.phone_lock is not None:
             self.root.after(250, self._open_phone_qr_card)
+        self.root.after(0, self._ensure_fullscreen)
+        self.root.after(250, self._ensure_fullscreen)
+        self.root.after(1000, self._ensure_fullscreen)
         self._tick()
         self.root.mainloop()

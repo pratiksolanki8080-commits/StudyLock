@@ -11,6 +11,8 @@ import threading
 from pathlib import Path
 from urllib.parse import urlparse
 
+from studylock.process_utils import hidden_subprocess_kwargs
+
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "StudyLock"
 DNS_BACKUP = STATE_DIR / "dns_backup.json"
 PROXY_BACKUP = STATE_DIR / "proxy_backup.json"
@@ -76,7 +78,7 @@ _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 def _run(cmd: list[str]) -> tuple[int, str]:
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        p = subprocess.run(cmd, capture_output=True, text=True, check=False, **hidden_subprocess_kwargs())
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except Exception as e:
         return 1, str(e)
@@ -634,6 +636,16 @@ class AllowlistProxy:
             "brave.com",
             "cloudflare.com",
         }
+        self._base_allowed = set(self.allowed)
+        self._rest_music_domains = {
+            "spotify.com",
+            "scdn.co",
+            "spotifycdn.com",
+            "spotifycdn.net",
+            "spotifycdn.co",
+            "pscdn.co",
+            "spotify.link",
+        }
         self.blocked_domains = {
             d.lower().strip().removeprefix("http://").removeprefix("https://").split("/")[0]
             for d in (blocked_domains or [])
@@ -644,6 +656,19 @@ class AllowlistProxy:
         ]
         self._server: _ReusableThreadingTCPServer | None = None
         self._thread: threading.Thread | None = None
+
+    def set_rest_music_access(self, enabled: bool) -> None:
+        """Temporarily allow Spotify delivery domains while the protected break is active.
+
+        Explicit user-blocked domains still take precedence in the proxy handler.
+        Domains already present in the user's allowlist are never removed.
+        """
+        if not self.allowlist_mode:
+            return
+        if enabled:
+            self.allowed.update(self._rest_music_domains)
+        else:
+            self.allowed.difference_update(self._rest_music_domains - self._base_allowed)
 
     def start(self) -> tuple[bool, str]:
         try:
