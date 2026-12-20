@@ -497,7 +497,7 @@ class StudyLockDesktopApp:
             try:
                 webbrowser.open(target.resolve().as_uri())
             except Exception as exc:
-                messagebox.showerror("StudyLock Review", f"Could not open the recall note.\\n\\n{exc}", parent=self.root)
+                messagebox.showerror("StudyLock Review", f"Could not open the recall note.\n\n{exc}", parent=self.root)
 
         def refresh_review_plan() -> None:
             for host in (due_host, upcoming_host):
@@ -906,9 +906,9 @@ class StudyLockDesktopApp:
         goals = plan.get("goals", [])
         completed = sum(1 for item in goals if item.get("completed"))
         text = (
-            f"Today: {completed}/{len(goals)} tasks completed\\n"
-            f"Focused time: {summary['focus_minutes']} minutes across {summary['sessions']} sessions\\n"
-            f"Accountability partner: {plan.get('accountability_partner') or 'Not set'}\\n"
+            f"Today: {completed}/{len(goals)} tasks completed\n"
+            f"Focused time: {summary['focus_minutes']} minutes across {summary['sessions']} sessions\n"
+            f"Accountability partner: {plan.get('accountability_partner') or 'Not set'}\n"
             f"If a goal slips: {plan.get('missed_goal_plan') or 'No fallback plan written yet.'}"
         )
         self.daily_accountability_summary.configure(text=text)
@@ -960,7 +960,7 @@ class StudyLockDesktopApp:
             self._save_preferences()
             messagebox.showinfo(
                 "StudyLock · Weekly schedule",
-                f"Saved. Study days: {', '.join(DAY_NAMES[x] for x in schedule['days']) or 'none'}\\n"
+                f"Saved. Study days: {', '.join(DAY_NAMES[x] for x in schedule['days']) or 'none'}\n"
                 f"{schedule['start_time']} to {schedule['end_time']}.",
                 parent=self.root,
             )
@@ -1034,7 +1034,7 @@ class StudyLockDesktopApp:
         )
         tasks_box.pack(fill="x")
         if plan.get("goals"):
-            tasks_box.insert("1.0", "\\n".join(str(x.get("text", "")) for x in plan["goals"]))
+            tasks_box.insert("1.0", "\n".join(str(x.get("text", "")) for x in plan["goals"]))
 
         ctk.CTkLabel(body, text="ACCOUNTABILITY PARTNER (OPTIONAL)", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(12, 5))
         partner_entry = ctk.CTkEntry(
