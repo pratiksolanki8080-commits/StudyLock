@@ -335,8 +335,8 @@ class StudyLockDesktopApp:
         self._switch(c, "android_voice_alarm", "Speak the accountability reminder", True)
         self._switch(c, "android_vibration_alarm", "Use strong escalating vibration", True)
         self._entry(c, "android_alarm_interval", "REMINDER INTERVAL (SECONDS)", "5")
-        self._entry(c, "android_phrase_one", "VOICE LINE 1", "He is cheating.")
-        self._entry(c, "android_phrase_two", "VOICE LINE 2", "He is cheating with his future.")
+        self._entry(c, "android_phrase_one", "VOICE LINE 1", "he is cheating.")
+        self._entry(c, "android_phrase_two", "VOICE LINE 2", "he is cheating with his future.")
         self._textbox(c, "android_blocked_packages", "OPTIONAL EXTRA APP PACKAGE NAMES", "", 72, "Usage access is required to detect app switching. The app does not force-close other apps unless the device is provisioned in kiosk/device-owner mode.")
         adb = self._card(phone, "Optional ADB bridge", "For users who already have Android debugging enabled. Not required for the native APK.")
         self._switch(adb, "enable_adb_block", "Enable legacy ADB app blocking", False)
@@ -470,8 +470,8 @@ class StudyLockDesktopApp:
                 "voice_alarm": yes("android_voice_alarm", True),
                 "vibration_alarm": yes("android_vibration_alarm", True),
                 "repeat_seconds": alarm_interval,
-                "phrase_one": text("android_phrase_one") or "He is cheating.",
-                "phrase_two": text("android_phrase_two") or "He is cheating with his future.",
+                "phrase_one": text("android_phrase_one") or "he is cheating.",
+                "phrase_two": text("android_phrase_two") or "he is cheating with his future.",
                 "extra_packages": area("android_blocked_packages"),
             }
             session = {
