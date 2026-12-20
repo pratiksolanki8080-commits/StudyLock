@@ -50,7 +50,8 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
     private var sessionUrl = ""
     private var lastMagnitude = 9.81f
     private var lastMotionAt = 0L
-    private var screenOff = false
+    @Volatile private var screenOff = false
+    @Volatile private var returnRequired = false
     private var lastForeground = ""
     private var lastReportedExternal = ""
     private var alarmActive = false
@@ -71,6 +72,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     val recentPickup = System.currentTimeMillis() - lastMotionAt < 2600L
                     screenOff = false
                     if (recentPickup && enabled("pickup_alarm", true)) {
+                        returnRequired = true
                         triggerAlarm()
                         reportBreach("Phone picked up")
                     }
@@ -190,31 +192,36 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     }
 
                     val foreground = currentForegroundPackage()
-                    val visible = if (hasUsageAccess()) {
+                    val appVisible = if (hasUsageAccess()) {
                         foreground == packageName
                     } else {
                         getSharedPreferences("studylock", MODE_PRIVATE).getBoolean("app_visible", false)
                     }
 
                     if (foreground.isNotBlank() && foreground != packageName && !isSystemPackage(foreground)) {
+                        returnRequired = true
                         if (foreground != lastReportedExternal && enabled("app_switch_alarm", true)) {
                             lastReportedExternal = foreground
                             reportBreach("Another app opened: $foreground")
                             handler.post { triggerAlarm() }
                         }
                     } else if (foreground == packageName) {
+                        returnRequired = false
                         lastReportedExternal = ""
                         handler.post { stopAlarm() }
                     }
 
-                    // A blank/off-screen app state while the display is awake commonly means
-                    // the user moved to Home, Settings or another OS surface. Do not alarm
-                    // merely because the phone's screen was intentionally turned off.
+                    // The screen may be off during normal focus standby. Keep that state
+                    // connected unless the user first picked up the phone or left the app.
+                    if (!appVisible && !screenOff) {
+                        returnRequired = true
+                    }
+                    val visible = appVisible || (screenOff && !returnRequired)
                     if (!visible && !screenOff && enabled("app_switch_alarm", true)) {
                         handler.post { triggerAlarm() }
                     }
 
-                    postJson("/api/heartbeat", JSONObject().put("visible", visible))
+                    postJson("/api/native_heartbeat", JSONObject().put("visible", visible))
                 } catch (error: Exception) {
                     Log.w(TAG, "Companion sync failed", error)
                 }
@@ -277,6 +284,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
             if (now - lastMotionAt > 6500L) {
                 lastMotionAt = now
                 if (enabled("pickup_alarm", true)) {
+                    returnRequired = true
                     triggerAlarm()
                     reportBreach("Phone movement detected while the screen was off")
                 }
