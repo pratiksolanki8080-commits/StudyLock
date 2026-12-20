@@ -270,9 +270,16 @@ def record_daily_session(
     held: bool,
     phone_breaches: int = 0,
     day: dt.date | None = None,
+    started_at: dt.datetime | float | None = None,
     ended_at: dt.datetime | None = None,
 ) -> dict[str, Any]:
     end = ended_at or dt.datetime.now()
+    if isinstance(started_at, dt.datetime):
+        start = started_at
+    elif started_at is not None:
+        start = dt.datetime.fromtimestamp(float(started_at))
+    else:
+        start = end - dt.timedelta(minutes=max(0, int(minutes)))
     key = _today(day or end.date())
     item = {
         "id": uuid.uuid4().hex,
@@ -281,7 +288,7 @@ def record_daily_session(
         "minutes": max(0, int(minutes)),
         "held": bool(held),
         "phone_breaches": max(0, int(phone_breaches)),
-        "started_at": (end - dt.timedelta(minutes=max(0, int(minutes)))).isoformat(timespec="seconds"),
+        "started_at": start.isoformat(timespec="seconds"),
         "ended_at": end.isoformat(timespec="seconds"),
     }
     data = _read_data()
