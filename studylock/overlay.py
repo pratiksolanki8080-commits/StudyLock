@@ -1565,10 +1565,11 @@ class StudyOverlay:
                 self.urge_count += 1
                 play_once("bowl")
 
-        if self._break_active:
+        break_active = bool(getattr(self, "_break_active", False))
+        if break_active:
             timer_frozen = True
 
-        if timer_frozen and not self._break_active:
+        if timer_frozen and not break_active:
             if self.mode == "flowtime":
                 self.start_unix += dt
             else:
@@ -1577,7 +1578,7 @@ class StudyOverlay:
         # Persist on pause/resume edges and every 5 seconds while paused so --resume
         # does not discard a long phone-breach pause after a PC restart.
         should_persist_timer = (
-            not self._break_active
+            not break_active
             and (
                 timer_frozen != self._was_timer_frozen
                 or paired != self._was_phone_paired
