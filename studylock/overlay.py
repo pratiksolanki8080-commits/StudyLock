@@ -480,7 +480,7 @@ class StudyOverlay:
         ).pack()
         tk.Label(
             frame,
-            text="Scan on the same Wi-Fi to mirror the black timer. Leaving the screen pauses Windows.",
+            text="Scan on the same Wi-Fi to mirror the timer. Leaving this screen is detected; Windows pauses if breach-pause is enabled.",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=CARD,
@@ -1339,9 +1339,11 @@ class StudyOverlay:
 
         if self._tick_n % 2 == 0:
             self.phone_lock.update_session(
+                start_unix=self.start_unix,
                 end_unix=self.end_unix,
                 mode=self.mode,
                 paused=timer_frozen,
+                clear_breach=bool(connected and breached),
             )
 
         return timer_frozen
