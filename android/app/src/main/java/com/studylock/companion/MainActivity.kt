@@ -211,7 +211,11 @@ class MainActivity : Activity() {
         if (!hasUsageAccess()) permissions.add("Usage Access missing")
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permissions.add("notifications off")
         if (!isBatteryOptimisationDisabled()) permissions.add("battery optimisation active")
-        val prefix = if (permissions.isEmpty()) "Ready" else "Needs attention"
+        val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
+        val monitoring = prefs.getBoolean("monitoring_active", false)
+        startButton?.isEnabled = !monitoring
+        startButton?.text = if (monitoring) "Monitoring active · ends with PC session" else "Start phone monitoring"
+        val prefix = if (monitoring) "Monitoring active" else if (permissions.isEmpty()) "Ready" else "Needs attention"
         val pinInfo = if (isStrictLockTaskAllowed()) "Managed kiosk available" else "Android screen pinning (system-confirmed)"
         val permissionText = permissions.joinToString(" · ").ifEmpty { "permissions ready" }
         statusLine.text = prefix + " · " + permissionText + " · " + pinInfo
