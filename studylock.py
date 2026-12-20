@@ -100,13 +100,22 @@ def unlock_cleanup(held: bool = True, parking_lot: list[str] | None = None) -> N
     remove_startup()
 
 
-def start_lock_session(session: dict) -> None:
+def start_lock_session(session: dict, *, network_preapplied: bool = False) -> None:
     global _PROXY, _GUARD, _PHONE_SERVER, _ADB_BLOCKER
     mode = session.get("mode") or "countdown"
     end_unix = float(session.get("end_unix") or (time.time() + 12 * 3600))
     start_unix = float(session.get("start_unix") or time.time())
     if mode != "flowtime" and end_unix <= time.time():
         unlock_cleanup()
+        return
+
+    if session.get("require_phone_lock", False) and not session.get("enable_phone_lock", True):
+        messagebox.showerror(
+            "StudyLock - Phone Lock",
+            "Phone Lock is required, but the QR Phone Lock option is disabled. "
+            "Enable Phone Lock QR or turn off the strict phone requirement.",
+        )
+        unlock_cleanup(held=False)
         return
 
     if session.get("pause_music", True):
@@ -127,10 +136,11 @@ def start_lock_session(session: dict) -> None:
 
     all_blocked_domains = list(dict.fromkeys(blocked + custom_blocked))
 
-    if all_blocked_domains or extra_hosts:
-        apply_hosts_block(all_blocked_domains, extra_hosts)
-    if use_family_dns:
-        apply_family_dns()
+    if not network_preapplied:
+        if all_blocked_domains or extra_hosts:
+            apply_hosts_block(all_blocked_domains, extra_hosts)
+        if use_family_dns:
+            apply_family_dns()
 
     need_proxy = use_proxy and (
         (strict_allowlist and bool(allowed_sites))
@@ -171,9 +181,22 @@ def start_lock_session(session: dict) -> None:
             stake_note=session.get("stake_note") or "",
             port=PHONE_PORT,
         )
-        ok_phone, _ = _PHONE_SERVER.start()
+        ok_phone, phone_message = _PHONE_SERVER.start()
         if not ok_phone:
             _PHONE_SERVER = None
+            if session.get("require_phone_lock", False):
+                messagebox.showerror(
+                    "StudyLock - Phone Lock",
+                    "The required phone companion server could not start, so the study session was cancelled.\n\n"
+                    f"{phone_message}\n\nCheck whether port {PHONE_PORT} is already in use, then try again.",
+                )
+                unlock_cleanup(held=False)
+                return
+            messagebox.showwarning(
+                "StudyLock - Phone Lock unavailable",
+                "The PC study lock will continue, but the phone companion could not start.\n\n"
+                f"{phone_message}",
+            )
 
     if session.get("enable_adb_block", False):
         extra_pkgs = session.get("android_blocked_packages") or []
@@ -183,9 +206,14 @@ def start_lock_session(session: dict) -> None:
             wireless_addr=session.get("adb_wireless_addr") or "",
             companion_url=_PHONE_SERVER.url if _PHONE_SERVER else "",
         )
-        ok_adb, _ = _ADB_BLOCKER.start()
+        ok_adb, adb_message = _ADB_BLOCKER.start()
         if not ok_adb:
             _ADB_BLOCKER = None
+            messagebox.showwarning(
+                "StudyLock - Optional Android ADB unavailable",
+                "The Wi-Fi QR Phone Lock remains available, but Android ADB hard-blocking could not start.\n\n"
+                f"{adb_message}",
+            )
 
     def on_extend(new_end_unix: float, new_mode: str) -> None:
         session["end_unix"] = new_end_unix
@@ -805,7 +833,7 @@ class SetupUI:
         save_session(session)
         install_startup()
         self.root.destroy()
-        start_lock_session(session)
+        start_lock_session(session, network_preapplied=True)
 
     def run(self) -> None:
         self.root.mainloop()
