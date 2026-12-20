@@ -89,6 +89,13 @@ class ProtectedBreakTests(unittest.TestCase):
         overlay._remaining = MagicMock(return_value=30 * 60)
         overlay._elapsed = MagicMock(return_value=30 * 60)
         overlay._start_protected_break = MagicMock()
+        overlay.total = 3600.0
+        overlay.timer_lbl = MagicMock()
+        overlay.bar = MagicMock()
+        overlay.bar_fg = 0
+        overlay._zen_mode = False
+        overlay._in_pill_mode = False
+        overlay.root = MagicMock()
 
         with patch("studylock.overlay.time.time", return_value=1900.0):
             overlay._tick()
