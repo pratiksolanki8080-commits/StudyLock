@@ -588,6 +588,8 @@ class PhoneLockServer:
             "breach_count": 0,
             "breach_reason": "",
             "last_seen": 0.0,
+            "native_last_seen": 0.0,
+            "native_connected": False,
             "paused": False,
             "ended": False,
             "held": True,
@@ -668,6 +670,12 @@ class PhoneLockServer:
                         self._send_json(200, parent.snapshot_payload())
                         return
 
+                    if parsed.path == "/api/native_heartbeat":
+                        visible = bool(data.get("visible", True))
+                        parent._handle_native_heartbeat(visible)
+                        self._send_json(200, parent.snapshot_payload())
+                        return
+
                     if parsed.path == "/api/breach":
                         reason = str(data.get("reason") or "Phone left StudyLock screen")
                         parent._handle_breach(reason)
@@ -701,6 +709,7 @@ class PhoneLockServer:
             return False, str(e)
 
     def _handle_heartbeat(self, visible: bool) -> None:
+        """Accept browser heartbeats without letting a hidden tab override an active APK."""
         now = time.time()
         with self._lock:
             self._state["paired"] = True
@@ -709,11 +718,36 @@ class PhoneLockServer:
                 # Keep a breach latched until the Windows overlay observes and acknowledges it.
                 self._state["connected"] = True
             else:
+                native_alive = (
+                    bool(self._state.get("native_connected"))
+                    and now - float(self._state.get("native_last_seen") or 0.0) <= 8.0
+                )
+                if native_alive:
+                    # The browser page is expected to be hidden once the native APK opens.
+                    self._state["connected"] = True
+                    return
                 if not self._state["breached"]:
                     self._state["breach_count"] += 1
                 self._state["connected"] = False
                 self._state["breached"] = True
                 self._state["breach_reason"] = "Phone switched away from StudyLock"
+
+    def _handle_native_heartbeat(self, visible: bool) -> None:
+        """The APK reports its own foreground/standby state independently of the QR tab."""
+        now = time.time()
+        with self._lock:
+            self._state["paired"] = True
+            self._state["last_seen"] = now
+            self._state["native_last_seen"] = now
+            self._state["native_connected"] = bool(visible)
+            if visible:
+                self._state["connected"] = True
+            else:
+                if not self._state["breached"]:
+                    self._state["breach_count"] += 1
+                self._state["connected"] = False
+                self._state["breached"] = True
+                self._state["breach_reason"] = "Phone left the StudyLock Android companion"
 
     def _handle_breach(self, reason: str) -> None:
         with self._lock:
