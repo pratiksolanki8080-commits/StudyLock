@@ -115,6 +115,7 @@ class StudyOverlay:
         urge_gate_seconds: int = 90,
         blocked_keywords: list[str] | None = None,
         on_extend: Callable[[float, str], None] | None = None,
+        on_timer_sync: Callable[[float, float, str, bool, bool], None] | None = None,
         phone_lock=None,
         adb_blocker=None,
         require_phone_lock: bool = False,
@@ -129,6 +130,7 @@ class StudyOverlay:
         self.blocked_keywords = [k.lower().strip() for k in (blocked_keywords or []) if k.strip()]
         self.on_unlock = on_unlock
         self.on_extend = on_extend
+        self.on_timer_sync = on_timer_sync
         self.block_name = block_name or "Study block"
         self.if_then = if_then or ""
         self.stake_note = stake_note or ""
@@ -144,6 +146,8 @@ class StudyOverlay:
         self._skipped_phone_req = False
         self._last_phone_breach_count = 0
         self._last_tick_unix = time.time()
+        self._was_timer_frozen = False
+        self._was_phone_paired = False
 
         self.urge_count = 0
         self.parking_lot: list[str] = load_parking_lot()
@@ -480,7 +484,7 @@ class StudyOverlay:
         ).pack()
         tk.Label(
             frame,
-            text="Scan on the same Wi-Fi to mirror the black timer. Leaving the screen pauses Windows.",
+            text="Scan on the same Wi-Fi to mirror the timer. Leaving this screen is detected; Windows pauses if breach-pause is enabled.",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=CARD,
@@ -1301,25 +1305,40 @@ class StudyOverlay:
             else:
                 self.end_unix += dt
 
+        # Persist on pause/resume edges and every 5 seconds while paused so --resume
+        # does not discard a long phone-breach pause after a PC restart.
+        should_persist_timer = (
+            timer_frozen != self._was_timer_frozen
+            or paired != self._was_phone_paired
+            or (timer_frozen and self._tick_n % 10 == 0)
+        )
+        if should_persist_timer and self.on_timer_sync is not None:
+            try:
+                self.on_timer_sync(self.start_unix, self.end_unix, self.mode, timer_frozen, paired)
+            except Exception:
+                pass
+        self._was_timer_frozen = timer_frozen
+        self._was_phone_paired = paired
+
         self.phone_alert_lbl.config(text=alert_txt)
 
         if self.phone_btn is not None:
-            if connected:
-                self.phone_btn.config(text="📱 Phone Locked ✓", fg=SAGE)
-            elif breached:
+            if breached:
                 self.phone_btn.config(text=f"📱 Phone Alert ({bcount})", fg=DANGER)
+            elif connected:
+                self.phone_btn.config(text="📱 Phone Locked ✓", fg=SAGE)
             else:
                 self.phone_btn.config(text="📱 Phone: Scan QR", fg=AMBER)
 
         if self._phone_qr_status_lbl is not None:
             try:
                 if self._phone_qr_status_lbl.winfo_exists():
-                    if connected:
-                        self._phone_qr_status_lbl.config(text="✓ Phone paired & locked!", fg=SAGE)
-                    elif breached:
+                    if breached:
                         self._phone_qr_status_lbl.config(
                             text=f"⚠ {st['breach_reason']} — return phone to StudyLock", fg=DANGER
                         )
+                    elif connected:
+                        self._phone_qr_status_lbl.config(text="✓ Phone paired & locked!", fg=SAGE)
                     else:
                         self._phone_qr_status_lbl.config(text="Waiting for phone scan on same Wi-Fi...", fg=AMBER)
             except Exception:
@@ -1328,10 +1347,10 @@ class StudyOverlay:
         if self._pill_phone_lbl is not None:
             try:
                 if self._pill_phone_lbl.winfo_exists():
-                    if connected:
-                        self._pill_phone_lbl.config(text="📱✓", fg=SAGE)
-                    elif breached:
+                    if breached:
                         self._pill_phone_lbl.config(text="📱!", fg=DANGER)
+                    elif connected:
+                        self._pill_phone_lbl.config(text="📱✓", fg=SAGE)
                     else:
                         self._pill_phone_lbl.config(text="📱", fg=AMBER)
             except Exception:
@@ -1339,9 +1358,11 @@ class StudyOverlay:
 
         if self._tick_n % 2 == 0:
             self.phone_lock.update_session(
+                start_unix=self.start_unix,
                 end_unix=self.end_unix,
                 mode=self.mode,
                 paused=timer_frozen,
+                clear_breach=bool(connected and breached),
             )
 
         return timer_frozen
@@ -1351,7 +1372,7 @@ class StudyOverlay:
             return
         self._tick_n += 1
         now = time.time()
-        dt = max(0.0, min(2.0, now - self._last_tick_unix))
+        dt = max(0.0, now - self._last_tick_unix)
         self._last_tick_unix = now
 
         frozen = self._sync_phone_state(dt)

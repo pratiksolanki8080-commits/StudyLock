@@ -450,10 +450,14 @@ _MOBILE_HTML = r"""<!DOCTYPE html>
       return;
     }
 
-    if (data.paused || data.breached) {
+    if (data.paused) {
       badge.classList.add("warn");
       badgeTxt.textContent = "TIMER PAUSED";
-      showAlert("Phone distraction detected earlier — stay on this screen to keep timer running.");
+      showAlert("Phone distraction detected — return to this screen to resume the Windows timer.");
+    } else if (data.breached) {
+      badge.classList.add("warn");
+      badgeTxt.textContent = "PHONE ALERT";
+      showAlert("Phone distraction detected. The Windows timer is continuing.");
     } else {
       badge.classList.remove("warn");
       badgeTxt.textContent = data.mode === "flowtime" ? "FLOWTIME LOCKED" : "PHONE LOCKED";
@@ -554,7 +558,7 @@ class PhoneLockServer:
         on_park: Callable[[str], None] | None = None,
     ) -> None:
         self.port = port
-        self.token = secrets.token_hex(4)
+        self.token = secrets.token_hex(16)
         self.lan_ip = get_lan_ip()
         self.url = f"http://{self.lan_ip}:{self.port}/?t={self.token}"
         self._on_park = on_park
@@ -677,6 +681,15 @@ class PhoneLockServer:
             self._thread.start()
             return True, self.url
         except Exception as e:
+            if self._server is not None:
+                try:
+                    self._server.server_close()
+                except Exception:
+                    pass
+                self._server = None
+            if self._firewall_added:
+                remove_firewall_rule()
+                self._firewall_added = False
             return False, str(e)
 
     def _handle_heartbeat(self, visible: bool) -> None:
@@ -685,9 +698,8 @@ class PhoneLockServer:
             self._state["paired"] = True
             self._state["last_seen"] = now
             if visible:
+                # Keep a breach latched until the Windows overlay observes and acknowledges it.
                 self._state["connected"] = True
-                self._state["breached"] = False
-                self._state["breach_reason"] = ""
             else:
                 if not self._state["breached"]:
                     self._state["breach_count"] += 1
@@ -730,6 +742,7 @@ class PhoneLockServer:
         end_unix: float | None = None,
         mode: str | None = None,
         paused: bool | None = None,
+        clear_breach: bool = False,
         parking_lot: list[str] | None = None,
     ) -> None:
         with self._lock:
@@ -741,6 +754,9 @@ class PhoneLockServer:
                 self._state["mode"] = mode
             if paused is not None:
                 self._state["paused"] = bool(paused)
+            if clear_breach:
+                self._state["breached"] = False
+                self._state["breach_reason"] = ""
             if parking_lot is not None:
                 self._state["parking_lot"] = list(parking_lot)
 
@@ -823,6 +839,7 @@ class AdbPhoneBlocker:
         self.active: bool = False
         self.status_msg: str = "ADB not connected"
         self.blocks_count: int = 0
+        self._previous_zen_mode: int | None = None
 
     def _adb(self, args: list[str], timeout: float = 5.0) -> tuple[int, str]:
         base = ["adb"]
@@ -851,8 +868,16 @@ class AdbPhoneBlocker:
             self.status_msg = "No Android ADB device found (connect USB or Wireless ADB)"
             return False, self.status_msg
 
-        # Turn on Do Not Disturb & open the StudyLock timer on the phone
-        self._adb(["shell", "cmd", "notification", "set_dnd", "priority"])
+        # Preserve the user's existing Android Do Not Disturb mode before changing it.
+        dnd_code, dnd_output = self._adb(["shell", "settings", "get", "global", "zen_mode"])
+        try:
+            previous_mode = int(dnd_output.strip())
+            if dnd_code == 0 and previous_mode in (0, 1, 2, 3):
+                self._previous_zen_mode = previous_mode
+                self._adb(["shell", "cmd", "notification", "set_dnd", "priority"])
+        except (TypeError, ValueError):
+            self._previous_zen_mode = None
+
         if self.companion_url:
             self._adb(
                 [
@@ -867,7 +892,8 @@ class AdbPhoneBlocker:
             )
 
         self.active = True
-        self.status_msg = f"ADB Hard-Block active ({self.serial})"
+        dnd_note = "" if self._previous_zen_mode is not None else " · existing DND mode left unchanged"
+        self.status_msg = f"ADB Hard-Block active ({self.serial}){dnd_note}"
         self._stop_evt.clear()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
@@ -910,6 +936,8 @@ class AdbPhoneBlocker:
 
     def stop(self) -> None:
         self._stop_evt.set()
-        if self.active and self.serial:
-            self._adb(["shell", "cmd", "notification", "set_dnd", "off"])
+        if self.active and self.serial and self._previous_zen_mode is not None:
+            dnd_mode = {0: "off", 1: "priority", 2: "none", 3: "alarms"}[self._previous_zen_mode]
+            self._adb(["shell", "cmd", "notification", "set_dnd", dnd_mode])
+        self._previous_zen_mode = None
         self.active = False

@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 APP_NAME = "StudyLock"
@@ -49,6 +50,35 @@ def clear_session() -> None:
             STATE_FILE.unlink()
     except Exception:
         pass
+
+
+def adjust_phone_pause_for_resume(session: dict, now: float | None = None) -> bool:
+    """
+    Account for time spent powered off while the phone lock had paused the timer.
+
+    A resumed session must pair the phone again before its timer continues. Returns
+    True when a paused-session marker was present and handled.
+    """
+    if not session.get("phone_timer_paused"):
+        return False
+
+    current_time = time.time() if now is None else float(now)
+    try:
+        saved_at = float(session.get("phone_timer_saved_at") or 0.0)
+    except (TypeError, ValueError):
+        saved_at = 0.0
+
+    if saved_at > 0:
+        offline_pause = max(0.0, current_time - saved_at)
+        if session.get("mode") == "flowtime":
+            session["start_unix"] = float(session.get("start_unix") or current_time) + offline_pause
+        else:
+            session["end_unix"] = float(session.get("end_unix") or current_time) + offline_pause
+
+    session["phone_timer_paused"] = False
+    session["phone_timer_saved_at"] = None
+    session["phone_lock_wait_on_resume"] = True
+    return True
 
 
 def install_startup() -> None:

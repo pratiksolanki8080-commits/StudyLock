@@ -1,0 +1,58 @@
+name: Python checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Compile every Python source file
+        shell: bash
+        run: |
+          mapfile -t sources < <(find . -type f -name '*.py' -not -path './.git/*' | sort)
+          python -m py_compile "${sources[@]}"
+
+      - name: Import smoke check
+        run: |
+          python - <<'PY'
+          import importlib
+
+          modules = [
+              "studylock",
+              "studylock.adult_blocklist",
+              "studylock.guard",
+              "studylock.network",
+              "studylock.overlay",
+              "studylock.phone_lock",
+              "studylock.rewards",
+              "studylock.session",
+              "studylock.sounds",
+              "studylock.games",
+              "studylock.games.games_core",
+              "studylock.games.launcher",
+              "studylock.games.meditate",
+          ]
+          for module in modules:
+              importlib.import_module(module)
+          print(f"Imported {len(modules)} StudyLock modules successfully.")
+          PY
+
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
