@@ -116,7 +116,7 @@ Do not remove unrelated hosts-file entries.
 Compile all Python modules from the repository root:
 
 ```powershell
-Get-ChildItem -Recurse -Filter *.py | Where-Object { $_.FullName -notmatch '\\.git\\' } | ForEach-Object { py -m py_compile $_.FullName }
+Get-ChildItem -Recurse -Filter *.py | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } | ForEach-Object { py -m py_compile $_.FullName }
 ```
 
 The GitHub Actions workflow also runs compilation and import smoke checks on pushes and pull requests.
