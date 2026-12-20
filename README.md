@@ -19,7 +19,7 @@ Block distracting desktop apps and websites, keep a synchronized timer on your p
 - Block selected Windows processes and optionally use an allowed-app list.
 - Website controls combine a local allowlist proxy, hosts-file rules, Safe Search redirects and optional CleanBrowsing Family DNS.
 - Optional app/process watcher and keyboard-hotkey suppression.
-- Session state and a Windows sign-in resume task help continue a session after a restart.
+- Session state and a Windows sign-in resume task help continue a session after a restart. If Windows shuts down while a phone breach has paused the timer, StudyLock accounts for the powered-off interval and waits for the phone to scan the QR code again before continuing.
 
 ### Phone Lock — Wi-Fi + QR, no USB required
 
