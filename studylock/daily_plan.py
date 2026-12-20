@@ -17,6 +17,7 @@ DEFAULT_SCHEDULE = {
     "days": [0, 1, 2, 3, 4, 5],
     "start_time": "08:00",
     "end_time": "22:00",
+    "setup_prompted": False,
 }
 
 
@@ -87,7 +88,19 @@ def get_weekly_schedule() -> dict[str, Any]:
     except (TypeError, ValueError):
         days = list(DEFAULT_SCHEDULE["days"])
     schedule["days"] = days
+    schedule["setup_prompted"] = bool(schedule.get("setup_prompted", False))
     return schedule
+
+
+def mark_weekly_schedule_prompted() -> dict[str, Any]:
+    """Remember that first-run weekly routine setup was shown or deliberately skipped."""
+    data = _read_data()
+    schedule = dict(DEFAULT_SCHEDULE)
+    schedule.update(data.get("schedule") or {})
+    schedule["setup_prompted"] = True
+    data["schedule"] = schedule
+    _write_data(data)
+    return get_weekly_schedule()
 
 
 def _valid_time(value: str, label: str) -> str:
@@ -112,11 +125,13 @@ def save_weekly_schedule(
         raise ValueError("Choose at least one study day, or turn the schedule off.")
     if enabled and end <= start:
         raise ValueError("Study end time must be later than the start time on the same day.")
+    old_schedule = get_weekly_schedule()
     schedule = {
         "enabled": bool(enabled),
         "days": normal_days,
         "start_time": start,
         "end_time": end,
+        "setup_prompted": True,
     }
     data = _read_data()
     data["schedule"] = schedule
