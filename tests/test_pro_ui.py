@@ -61,6 +61,16 @@ class DesktopUiHelperTests(unittest.TestCase):
         app._close()
         app._quit_app.assert_called_once_with()
 
+    def test_dashboard_is_maximized_after_window_creation(self) -> None:
+        app = object.__new__(StudyLockDesktopApp)
+        app.root = MagicMock()
+        app.root.state.return_value = "normal"
+
+        app._maximize_dashboard()
+
+        app.root.state.assert_called_with("zoomed")
+        app.root.lift.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()
