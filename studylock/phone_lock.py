@@ -726,12 +726,15 @@ class PhoneLockServer:
     def update_session(
         self,
         *,
+        start_unix: float | None = None,
         end_unix: float | None = None,
         mode: str | None = None,
         paused: bool | None = None,
         parking_lot: list[str] | None = None,
     ) -> None:
         with self._lock:
+            if start_unix is not None:
+                self._state["start_unix"] = float(start_unix)
             if end_unix is not None:
                 self._state["end_unix"] = float(end_unix)
             if mode is not None:
