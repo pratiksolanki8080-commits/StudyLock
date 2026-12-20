@@ -117,7 +117,8 @@ class StudyLockDesktopApp:
         self.root = ctk.CTk()
         self.root.title("StudyLock")
         self.root.geometry("1440x900")
-        self.root.minsize(1100, 720)
+        # Keep the maximised dashboard usable on common laptop displays.
+        self.root.minsize(900, 620)
         self.root.configure(fg_color=APP_BG)
         # Open as a proper desktop workspace instead of a fixed half-size window.
         try:
@@ -215,7 +216,7 @@ class StudyLockDesktopApp:
         ctk.CTkFrame(footer, height=1, fg_color=BORDER).pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(footer, text="LOCAL-FIRST BY DESIGN", text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
         ctk.CTkLabel(footer, text="Your sessions stay on this PC.", text_color="#748278", font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
-        ctk.CTkLabel(footer, text="Close window  →  System tray", text_color=SAGE, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 0))
+        ctk.CTkLabel(footer, text="Minimize to tray  ·  Close to quit", text_color=SAGE, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 0))
 
     def _build_workspace(self) -> None:
         self.workspace = ctk.CTkFrame(self.root, fg_color=APP_BG, corner_radius=0)
@@ -224,10 +225,23 @@ class StudyLockDesktopApp:
         self.workspace.grid_rowconfigure(1, weight=1)
         self.topbar = ctk.CTkFrame(self.workspace, fg_color="transparent")
         self.topbar.grid(row=0, column=0, sticky="ew", padx=10, pady=(0, 14))
+        self.topbar.grid_columnconfigure(0, weight=1)
         self.page_title = ctk.CTkLabel(self.topbar, text="Good to see you.", text_color=TEXT, font=("Segoe UI", 25, "bold"))
-        self.page_title.pack(anchor="w")
+        self.page_title.grid(row=0, column=0, sticky="w")
         self.page_subtitle = ctk.CTkLabel(self.topbar, text="Make the next block count.", text_color=MUTED, font=("Segoe UI", 11))
-        self.page_subtitle.pack(anchor="w", pady=(3, 0))
+        self.page_subtitle.grid(row=1, column=0, sticky="w", pady=(3, 0))
+        ctk.CTkButton(
+            self.topbar,
+            text="Minimize to tray",
+            height=34,
+            width=132,
+            corner_radius=9,
+            fg_color=SAGE_DARK,
+            hover_color="#2A4934",
+            text_color=TEXT,
+            font=("Segoe UI", 10, "bold"),
+            command=self._minimize_to_tray,
+        ).grid(row=0, column=1, rowspan=2, sticky="e", padx=(12, 0))
         self.page_host = ctk.CTkFrame(self.workspace, fg_color="transparent")
         self.page_host.grid(row=1, column=0, sticky="nsew")
         self.page_host.grid_columnconfigure(0, weight=1)
@@ -1623,18 +1637,22 @@ class StudyLockDesktopApp:
             except Exception:
                 pass
 
-    def _close(self) -> None:
+    def _minimize_to_tray(self) -> None:
         try:
             self._save_preferences()
         except OSError:
             pass
-        # The window close button hides the app; use the tray menu to quit it.
         if self._tray_icon is None and not self._tray_unavailable:
             self._start_tray_icon()
-        if self._tray_icon is None:
+        if self._tray_icon is not None:
+            self.root.withdraw()
+        else:
+            # On systems without a notification-area backend, use the taskbar.
             self.root.iconify()
-            return
-        self.root.withdraw()
+
+    def _close(self) -> None:
+        # Closing the main window means exit. Hiding is an explicit tray action.
+        self._quit_app()
 
     def _quit_app(self) -> None:
         try:
