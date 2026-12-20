@@ -25,6 +25,18 @@ StudyLock is a Windows desktop application for starting structured focus session
 
 The desktop interface uses the supplied StudyLock logo and a dark forest / sage / warm gold visual theme. Preferences are saved locally.
 
+## Quick start: set and start your timer
+
+The dashboard opens on **Home**. To begin a real focus session:
+
+1. In **Set your timer**, enter a short goal such as "Solve 10 algebra questions".
+2. Choose a profile: **Gentle Flow**, **Deep Lock**, or **Exam Crunch**.
+3. Select a duration: **5 min**, **Flowtime**, **50 min**, **90 min**, **2 hours**, or **3 hours**. You can also enter a custom number of minutes.
+4. Scroll only if needed, then press **START FOCUS SESSION** directly under the duration controls.
+5. StudyLock applies the selected protection layers and opens its full-screen focus timer. When the session ends, it runs the configured recall/recovery flow.
+
+**Tip:** use 5 minutes for a quick test before trying a long session. Flowtime is intended for a session without a fixed countdown. The **Focus** page contains additional session-behaviour options; **Websites & apps**, **Phone companion**, and **Protection** contain the corresponding rules.
+
 ## Install on Windows — no CMD needed for normal use
 
 The Windows workflow packages StudyLock as a windowed executable and an Inno Setup installer.
