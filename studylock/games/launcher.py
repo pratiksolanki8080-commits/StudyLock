@@ -91,6 +91,8 @@ def open_game_launcher(break_minutes: int = 8) -> None:
             # The break ends on the first 500 ms timer tick after the deadline.
             # Ask the native Spotify session to pause and wait for Windows' result.
             spotify_pause_confirmed = pause_spotify_media()
+            # Avoid sending a second pause command when the completion screen closes.
+            state["spotify_native"] = False
         stop_sounds()
         play_once("bowl")
         for w in list(state["children"]):
