@@ -449,6 +449,8 @@ class StudyLockDesktopApp:
         for key, value in self._vars.items():
             data[key] = value.get()
         for key, widget in self._entries.items():
+            if key == "custom_minutes":
+                continue
             data[key] = widget.get()
         for key, widget in self._boxes.items():
             data[key] = widget.get("1.0", "end").strip()
