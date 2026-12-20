@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import MagicMock
 
-from studylock.pro_ui import _domain, _lines, _profile_requires_phone_scan, _show_only_page
+from studylock.pro_ui import StudyLockDesktopApp, _domain, _lines, _profile_requires_phone_scan, _show_only_page
 
 
 class FakePage:
@@ -53,6 +54,12 @@ class DesktopUiHelperTests(unittest.TestCase):
     def test_show_only_page_rejects_unknown_page(self) -> None:
         with self.assertRaises(KeyError):
             _show_only_page({"Home": FakePage()}, "Missing")
+
+    def test_close_button_quits_instead_of_hiding_in_tray(self) -> None:
+        app = object.__new__(StudyLockDesktopApp)
+        app._quit_app = MagicMock()
+        app._close()
+        app._quit_app.assert_called_once_with()
 
 
 if __name__ == "__main__":
