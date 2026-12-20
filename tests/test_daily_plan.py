@@ -60,6 +60,28 @@ class DailyPlanTests(unittest.TestCase):
         )
         self.assertIsNone(daily_plan.reminder_due(dt.datetime(2026, 12, 21, 10, 0)))
 
+    def test_pending_previous_day_review_is_returned_once(self) -> None:
+        yesterday = dt.date(2026, 12, 19)
+        daily_plan.save_daily_goals(["Review physics"], day=yesterday)
+        self.assertEqual(
+            daily_plan.pending_review_days(today=dt.date(2026, 12, 20)),
+            [yesterday],
+        )
+        daily_plan.save_day_review(reflection="Completed one chapter", day=yesterday)
+        self.assertEqual(daily_plan.pending_review_days(today=dt.date(2026, 12, 20)), [])
+
+    def test_session_history_records_start_and_end_times(self) -> None:
+        day = dt.date(2026, 12, 20)
+        ended = dt.datetime(2026, 12, 20, 11, 30)
+        item = daily_plan.record_daily_session(
+            block_name="JEE Physics",
+            minutes=50,
+            held=True,
+            ended_at=ended,
+        )
+        self.assertEqual(item["started_at"], "2026-12-20T10:40:00")
+        self.assertEqual(item["ended_at"], "2026-12-20T11:30:00")
+
     def test_session_totals_and_end_of_day_reflection_are_logged(self) -> None:
         today = dt.date(2026, 12, 20)
         daily_plan.save_daily_goals(
