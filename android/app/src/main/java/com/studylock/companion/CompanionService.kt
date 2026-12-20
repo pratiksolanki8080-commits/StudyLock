@@ -8,6 +8,7 @@ import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -25,6 +26,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
+import android.telecom.TelecomManager
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
 import android.util.Log
@@ -223,7 +226,9 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                                 handler.post { triggerAlarm() }
                             }
                         }
-                    } else if (foreground == packageName) {
+                    } else if (appVisible || foreground == packageName) {
+                        // When Usage Access is unavailable, appVisible is sourced from
+                        // MainActivity lifecycle preferences. It must also clear pickup alarms.
                         setReturnRequired(false)
                         lastReportedExternal = ""
                         handler.post { stopAlarm() }
@@ -281,15 +286,38 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
     }
 
     private fun isSystemPackage(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+
+        // Android reports the active keyboard and default dialer through system APIs.
+        // These vary by OEM and are safer to discover than to guess from package names.
+        val defaultIme = runCatching {
+            Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+                ?.let(ComponentName::unflattenFromString)
+                ?.packageName
+        }.getOrNull()
+        val defaultDialer = runCatching {
+            (getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.defaultDialerPackage
+        }.getOrNull()
+
         val systemPackages = setOf(
-            "com.android.systemui", "com.android.permissioncontroller",
-            "com.google.android.permissioncontroller", "com.android.packageinstaller",
-            "com.google.android.packageinstaller", "com.android.dialer", "com.google.android.dialer",
-            "com.android.phone", "com.android.incallui", "com.android.emergency",
-            "com.google.android.gms", "com.google.android.inputmethod.latin",
-            "com.android.inputmethod.latin"
+            "com.android.systemui",
+            "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+            "com.android.packageinstaller", "com.google.android.packageinstaller",
+            "com.android.dialer", "com.google.android.dialer", "com.android.phone",
+            "com.android.incallui", "com.android.emergency", "com.google.android.gms",
+            // Common OEM keyboard and telephony UI packages. Active defaults are also
+            // recognised dynamically above, including third-party replacement keyboards.
+            "com.samsung.android.honeyboard", "com.sec.android.inputmethod",
+            "com.samsung.android.dialer", "com.samsung.android.app.telephonyui",
+            "com.miui.inputmethod", "com.coloros.ime", "com.oplus.ime",
+            "com.vivo.ime", "com.huawei.android.inputmethod", "com.huawei.inputmethod",
+            "com.lge.ime", "com.sonyericsson.textinput.uxp", "com.asus.ime",
+            "com.google.android.inputmethod.latin", "com.android.inputmethod.latin"
         )
-        return pkg in systemPackages || pkg.startsWith("com.android.inputmethod.")
+        return pkg in systemPackages ||
+            pkg.startsWith("com.android.inputmethod.") ||
+            pkg == defaultIme ||
+            pkg == defaultDialer
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -345,8 +373,9 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                 2 -> 0.68f
                 else -> 0.88f
             }
-            val phraseOne = currentConfig.optString("phrase_one", "he is cheating.").ifBlank { "he is cheating." }
-            val phraseTwo = currentConfig.optString("phrase_two", "he is cheating with his future.").ifBlank { "he is cheating with his future." }
+            val phraseOne = currentConfig.optString("phrase_one", "Return to StudyLock.").ifBlank { "Return to StudyLock." }
+            val phraseTwo = currentConfig.optString("phrase_two", "Your focus session is still running. Return to StudyLock.")
+                .ifBlank { "Your focus session is still running. Return to StudyLock." }
             if (enabled("voice_alarm", true) && ttsReady) {
                 val phrase = if (alarmStep % 2 == 0) phraseOne else phraseTwo
                 val args = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
