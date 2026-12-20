@@ -1338,24 +1338,6 @@ class StudyLockDesktopApp:
             except Exception as exc:
                 messagebox.showerror("StudyLock · Daily review", str(exc), parent=win)
 
-        review_actions = ctk.CTkFrame(body, fg_color="transparent")
-        review_actions.pack(fill="x", pady=(13, 0))
-        ctk.CTkButton(
-            review_actions, text="Skip review", height=42, fg_color=INPUT,
-            hover_color=SURFACE_2, text_color=MUTED, command=skip_review,
-        ).pack(side="left")
-        ctk.CTkButton(
-            review_actions, text="SAVE DAY REVIEW", height=42, fg_color=SAGE,
-            hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 11, "bold"),
-            command=finish_review,
-        ).pack(side="right")
-        def skip_review() -> None:
-            try:
-                save_day_review(skipped=True, day=review_day)
-                close_review_window()
-            except Exception as exc:
-                messagebox.showerror("StudyLock · Daily review", str(exc), parent=win)
-
         def close_review_window() -> None:
             self._daily_modal_open = False
             try:
@@ -1367,6 +1349,25 @@ class StudyLockDesktopApp:
             self._refresh_daily_plan_page()
             if review_day < dt.date.today():
                 self.root.after(350, self._handle_daily_prompts)
+
+        def skip_review() -> None:
+            try:
+                save_day_review(skipped=True, day=review_day)
+                close_review_window()
+            except Exception as exc:
+                messagebox.showerror("StudyLock · Daily review", str(exc), parent=win)
+
+        review_actions = ctk.CTkFrame(body, fg_color="transparent")
+        review_actions.pack(fill="x", pady=(13, 0))
+        ctk.CTkButton(
+            review_actions, text="Skip review", height=42, fg_color=INPUT,
+            hover_color=SURFACE_2, text_color=MUTED, command=skip_review,
+        ).pack(side="left")
+        ctk.CTkButton(
+            review_actions, text="SAVE DAY REVIEW", height=42, fg_color=SAGE,
+            hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 11, "bold"),
+            command=finish_review,
+        ).pack(side="right")
 
         win.protocol("WM_DELETE_WINDOW", skip_review)
         win.lift()
