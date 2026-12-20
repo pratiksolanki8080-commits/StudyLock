@@ -29,6 +29,7 @@ from studylock.phone_lock import (
     PhoneLockServer,
 )
 from studylock.session import (
+    adjust_phone_pause_for_resume,
     apply_hosts_block,
     clear_parking_lot,
     clear_session,
@@ -105,11 +106,19 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
     mode = session.get("mode") or "countdown"
     end_unix = float(session.get("end_unix") or (time.time() + 12 * 3600))
     start_unix = float(session.get("start_unix") or time.time())
+    resumed_from_phone_pause = adjust_phone_pause_for_resume(session)
+    if resumed_from_phone_pause:
+        start_unix = float(session.get("start_unix") or start_unix)
+        end_unix = float(session.get("end_unix") or end_unix)
+        save_session(session)
+    require_phone_lock = bool(
+        session.get("require_phone_lock", False) or session.get("phone_lock_wait_on_resume", False)
+    )
     if mode != "flowtime" and end_unix <= time.time():
         unlock_cleanup()
         return
 
-    if session.get("require_phone_lock", False) and not session.get("enable_phone_lock", True):
+    if require_phone_lock and not session.get("enable_phone_lock", True):
         messagebox.showerror(
             "StudyLock - Phone Lock",
             "Phone Lock is required, but the QR Phone Lock option is disabled. "
@@ -184,7 +193,7 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
         ok_phone, phone_message = _PHONE_SERVER.start()
         if not ok_phone:
             _PHONE_SERVER = None
-            if session.get("require_phone_lock", False):
+            if require_phone_lock:
                 messagebox.showerror(
                     "StudyLock - Phone Lock",
                     "The required phone companion server could not start, so the study session was cancelled.\n\n"
@@ -226,10 +235,20 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
             except Exception:
                 pass
 
-    def on_timer_sync(new_start_unix: float, new_end_unix: float, new_mode: str) -> None:
+    def on_timer_sync(
+        new_start_unix: float,
+        new_end_unix: float,
+        new_mode: str,
+        timer_paused: bool,
+        phone_paired: bool,
+    ) -> None:
         session["start_unix"] = new_start_unix
         session["end_unix"] = new_end_unix
         session["mode"] = new_mode
+        session["phone_timer_paused"] = bool(timer_paused)
+        session["phone_timer_saved_at"] = time.time() if timer_paused else None
+        if phone_paired or not timer_paused:
+            session["phone_lock_wait_on_resume"] = False
         save_session(session)
 
     def on_unlock(result: dict) -> None:
@@ -273,7 +292,7 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
         on_timer_sync=on_timer_sync,
         phone_lock=_PHONE_SERVER,
         adb_blocker=_ADB_BLOCKER,
-        require_phone_lock=bool(session.get("require_phone_lock", False)),
+        require_phone_lock=require_phone_lock,
         pause_on_phone_breach=bool(session.get("pause_on_phone_breach", True)),
     ).run()
 
