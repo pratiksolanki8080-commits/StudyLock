@@ -115,7 +115,7 @@ class StudyOverlay:
         urge_gate_seconds: int = 90,
         blocked_keywords: list[str] | None = None,
         on_extend: Callable[[float, str], None] | None = None,
-        on_timer_sync: Callable[[float, float, str], None] | None = None,
+        on_timer_sync: Callable[[float, float, str, bool, bool], None] | None = None,
         phone_lock=None,
         adb_blocker=None,
         require_phone_lock: bool = False,
@@ -147,6 +147,7 @@ class StudyOverlay:
         self._last_phone_breach_count = 0
         self._last_tick_unix = time.time()
         self._was_timer_frozen = False
+        self._was_phone_paired = False
 
         self.urge_count = 0
         self.parking_lot: list[str] = load_parking_lot()
@@ -1308,14 +1309,16 @@ class StudyOverlay:
         # does not discard a long phone-breach pause after a PC restart.
         should_persist_timer = (
             timer_frozen != self._was_timer_frozen
+            or paired != self._was_phone_paired
             or (timer_frozen and self._tick_n % 10 == 0)
         )
         if should_persist_timer and self.on_timer_sync is not None:
             try:
-                self.on_timer_sync(self.start_unix, self.end_unix, self.mode)
+                self.on_timer_sync(self.start_unix, self.end_unix, self.mode, timer_frozen, paired)
             except Exception:
                 pass
         self._was_timer_frozen = timer_frozen
+        self._was_phone_paired = paired
 
         self.phone_alert_lbl.config(text=alert_txt)
 
@@ -1369,7 +1372,7 @@ class StudyOverlay:
             return
         self._tick_n += 1
         now = time.time()
-        dt = max(0.0, min(2.0, now - self._last_tick_unix))
+        dt = max(0.0, now - self._last_tick_unix)
         self._last_tick_unix = now
 
         frozen = self._sync_phone_state(dt)
