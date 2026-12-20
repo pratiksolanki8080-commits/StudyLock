@@ -199,6 +199,10 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     if (state != null) {
                         currentConfig = state.optJSONObject("android_companion") ?: JSONObject()
                         if (state.optBoolean("ended", false)) {
+                            getSharedPreferences("studylock", MODE_PRIVATE).edit()
+                                .putBoolean("monitoring_active", false)
+                                .putBoolean("pin_request_attempted", false)
+                                .apply()
                             handler.post {
                                 sendBroadcast(Intent(ACTION_SESSION_ENDED).setPackage(packageName))
                                 stopSelf()
