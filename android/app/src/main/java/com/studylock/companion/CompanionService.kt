@@ -40,6 +40,7 @@ import kotlin.math.sqrt
 class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitListener {
     companion object {
         const val EXTRA_URL = "studylock.session_url"
+        const val ACTION_SESSION_ENDED = "com.studylock.companion.SESSION_ENDED"
         private const val CHANNEL_ID = "studylock_focus_monitor"
         private const val NOTIFICATION_ID = 4812
         private const val TAG = "StudyLockCompanion"
@@ -188,7 +189,10 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     if (state != null) {
                         currentConfig = state.optJSONObject("android_companion") ?: JSONObject()
                         if (state.optBoolean("ended", false)) {
-                            handler.post { stopSelf() }
+                            handler.post {
+                                sendBroadcast(Intent(ACTION_SESSION_ENDED).setPackage(packageName))
+                                stopSelf()
+                            }
                             return@execute
                         }
                     }
