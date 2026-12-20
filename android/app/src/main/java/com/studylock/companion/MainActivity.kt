@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Process
 import android.os.PowerManager
 import android.provider.Settings
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +21,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -146,8 +148,35 @@ class MainActivity : Activity() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(24), dp(20), dp(30)) }
         scroll.addView(body)
         setContentView(scroll)
-        body.addView(label("STUDYLOCK  /  ANDROID COMPANION", 10f, gold, true))
-        body.addView(label("Keep your promise.", 28f, textColor, true).apply { setPadding(0, dp(8), 0, dp(5)) })
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val fullLogo = runCatching {
+            assets.open("studylock-logo.webp").use { BitmapFactory.decodeStream(it) }
+        }.getOrNull()
+        if (fullLogo != null) {
+            val logoView = ImageView(this).apply {
+                setImageBitmap(fullLogo)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+                contentDescription = "Full StudyLock logo"
+            }
+            brandRow.addView(
+                logoView,
+                LinearLayout.LayoutParams(dp(84), dp(104)).apply { rightMargin = dp(15) }
+            )
+        }
+        val brandText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        brandText.addView(label("STUDYLOCK", 18f, textColor, true))
+        brandText.addView(label("ANDROID COMPANION", 9f, gold, true).apply {
+            setPadding(0, dp(3), 0, 0)
+        })
+        brandRow.addView(brandText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        body.addView(brandRow)
+        body.addView(label("Keep your promise.", 27f, textColor, true).apply { setPadding(0, dp(8), 0, dp(5)) })
         body.addView(label("A quiet, persistent companion for your PC focus session.", 13f, muted).apply { setPadding(0, 0, 0, dp(18)) })
 
         val connection = card(body, "Connect to your Windows session", "Scan the QR code on your PC, then tap “Open Android companion” in the browser page. The session token stays in the local Wi-Fi link.")
