@@ -32,6 +32,13 @@ class SpotifyPauseTests(unittest.TestCase):
         run.return_value = MagicMock(stdout="", returncode=0)
         self.assertFalse(pause_spotify_media())
 
+    @patch("studylock.sounds.subprocess.run")
+    def test_pause_spotify_accepts_already_stopped_or_missing_session(self, run) -> None:
+        run.return_value = MagicMock(stdout="SPOTIFY_ALREADY_STOPPED", returncode=0)
+        self.assertTrue(pause_spotify_media())
+        run.return_value = MagicMock(stdout="SPOTIFY_SESSION_NOT_FOUND", returncode=0)
+        self.assertTrue(pause_spotify_media())
+
     @patch("studylock.sounds.subprocess.run", side_effect=TimeoutError("timeout"))
     def test_pause_spotify_handles_media_command_timeout(self, _run) -> None:
         self.assertFalse(pause_spotify_media())
