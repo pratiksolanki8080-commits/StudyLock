@@ -319,6 +319,19 @@ def daily_summary(day: dt.date | None = None) -> dict[str, Any]:
     }
 
 
+def load_daily_sessions(day: dt.date | None = None) -> list[dict[str, Any]]:
+    """Return the local session log for one date, newest session first."""
+    key = _today(day)
+    data = _read_data()
+    items = [
+        dict(item)
+        for item in data.get("sessions", [])
+        if isinstance(item, dict) and item.get("date") == key
+    ]
+    items.sort(key=lambda item: str(item.get("started_at") or item.get("ended_at") or ""), reverse=True)
+    return items
+
+
 def weekly_summary(day: dt.date | None = None) -> dict[str, Any]:
     current = day or dt.date.today()
     monday = current - dt.timedelta(days=current.weekday())
