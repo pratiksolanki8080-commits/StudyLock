@@ -292,8 +292,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
         // These vary by OEM and are safer to discover than to guess from package names.
         val defaultIme = runCatching {
             Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-                ?.let(ComponentName::unflattenFromString)
-                ?.packageName
+                ?.let { ComponentName.unflattenFromString(it)?.packageName }
         }.getOrNull()
         val defaultDialer = runCatching {
             (getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.defaultDialerPackage
