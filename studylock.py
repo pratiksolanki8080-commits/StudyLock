@@ -189,6 +189,7 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
             if_then=session.get("if_then") or "",
             stake_note=session.get("stake_note") or "",
             port=PHONE_PORT,
+            android_companion=session.get("android_companion") or {},
         )
         ok_phone, phone_message = _PHONE_SERVER.start()
         if not ok_phone:
