@@ -23,6 +23,7 @@ from studylock.daily_plan import (
     add_daily_goal,
     daily_summary,
     get_daily_plan,
+    load_daily_sessions,
     get_weekly_schedule,
     mark_daily_checkin_skipped,
     pending_review_days,
@@ -881,6 +882,9 @@ class StudyLockDesktopApp:
             wraplength=800,
         )
         self.daily_accountability_summary.pack(anchor="w", pady=(4, 8))
+        session_card = self._card(page, "Today's focus sessions", "Start and end times are logged locally when each session finishes.")
+        self.daily_session_host = ctk.CTkFrame(session_card, fg_color="transparent")
+        self.daily_session_host.pack(fill="x")
         buttons = ctk.CTkFrame(today_card, fg_color="transparent")
         buttons.pack(anchor="w")
         ctk.CTkButton(
@@ -908,6 +912,41 @@ class StudyLockDesktopApp:
             f"If a goal slips: {plan.get('missed_goal_plan') or 'No fallback plan written yet.'}"
         )
         self.daily_accountability_summary.configure(text=text)
+        for child in self.daily_session_host.winfo_children():
+            child.destroy()
+        sessions = load_daily_sessions()
+        if not sessions:
+            ctk.CTkLabel(
+                self.daily_session_host,
+                text="No focus sessions have been recorded today yet.",
+                text_color=MUTED,
+                font=("Segoe UI", 10),
+            ).pack(anchor="w", pady=5)
+        for item in sessions[:12]:
+            start = str(item.get("started_at") or "")
+            end = str(item.get("ended_at") or "")
+            try:
+                start_label = dt.datetime.fromisoformat(start).strftime("%H:%M")
+                end_label = dt.datetime.fromisoformat(end).strftime("%H:%M")
+            except ValueError:
+                start_label, end_label = "—", "—"
+            row = ctk.CTkFrame(self.daily_session_host, fg_color=INPUT, corner_radius=9)
+            row.pack(fill="x", pady=3)
+            ctk.CTkLabel(
+                row,
+                text=f"{start_label}–{end_label}   ·   {item.get('block_name', 'Study block')}",
+                text_color=TEXT,
+                font=("Segoe UI", 10, "bold"),
+            ).pack(side="left", padx=11, pady=8)
+            details = f"{int(item.get('minutes', 0))} min"
+            if int(item.get("phone_breaches", 0)):
+                details += f" · {int(item.get('phone_breaches', 0))} phone alerts"
+            if not item.get("held", False):
+                details += " · ended early"
+            ctk.CTkLabel(
+                row, text=details, text_color=GOLD if not item.get("held", False) else MUTED,
+                font=("Segoe UI", 9),
+            ).pack(side="right", padx=11)
 
     def _save_daily_schedule(self) -> None:
         try:
