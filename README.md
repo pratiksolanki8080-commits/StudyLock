@@ -24,7 +24,7 @@ The desktop interface uses the supplied StudyLock logo and a dark forest / sage 
 
 ## Install on Windows — no CMD needed for normal use
 
-The Windows workflow packages StudyLock as a signed-off-by-Windows, windowed executable and an Inno Setup installer.
+The Windows workflow packages StudyLock as a windowed executable and an Inno Setup installer.
 
 1. Open the repository's [GitHub Actions](https://github.com/pratiksolanki8080-commits/StudyLock/actions).
 2. Open the latest **Windows desktop package** workflow run.
@@ -32,7 +32,7 @@ The Windows workflow packages StudyLock as a signed-off-by-Windows, windowed exe
 4. Run **StudyLockSetup.exe** and complete the installer.
 5. Start **StudyLock** from the desktop shortcut or Start menu.
 
-After installation, launch it like a normal Windows application. You do not need to open PowerShell or CMD every time. StudyLock requests administrator approval because some of its Windows protections need elevated access.
+After installation, launch it from the desktop shortcut or Start menu. You do not need to open PowerShell or CMD every time. Windows may show a UAC prompt because system-level website protections need administrator access.
 
 A portable `StudyLock.exe` is included in the same artifact for users who prefer not to install it.
 
