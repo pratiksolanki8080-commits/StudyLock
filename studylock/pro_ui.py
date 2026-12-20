@@ -7,7 +7,7 @@ import sys
 import tkinter as tk
 from io import BytesIO
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 from PIL import Image
@@ -221,6 +221,35 @@ class StudyLockDesktopApp:
         self._boxes[key] = box
         return box
 
+    def _pick_process_button(self, parent, key: str, caption: str) -> None:
+        def choose() -> None:
+            selected = filedialog.askopenfilename(
+                parent=self.root,
+                title=caption,
+                filetypes=[("Windows applications", "*.exe"), ("All files", "*.*")],
+            )
+            if not selected or key not in self._boxes:
+                return
+            process_name = Path(selected).name
+            box = self._boxes[key]
+            existing = _lines(box.get("1.0", "end"))
+            if process_name.lower() in {item.lower() for item in existing}:
+                return
+            box.insert("end", ("" if not box.get("1.0", "end").strip() else "\\n") + process_name)
+
+        ctk.CTkButton(
+            parent,
+            text=f"＋  {caption}",
+            height=32,
+            width=220,
+            corner_radius=9,
+            fg_color=SAGE_DARK,
+            hover_color="#2A4934",
+            text_color=TEXT,
+            font=("Segoe UI", 9, "bold"),
+            command=choose,
+        ).pack(anchor="w", pady=(2, 6))
+
     def _switch(self, parent, key: str, label: str, default: bool, note: str = ""):
         value = self._var(key, default)
         wrap = ctk.CTkFrame(parent, fg_color="transparent")
@@ -335,7 +364,9 @@ class StudyLockDesktopApp:
         self._textbox(c, "blocked_keywords", "BLOCKED URL / WINDOW KEYWORDS", "shorts\nreels\nnetflix", 75, "Keywords apply to the local proxy and supported foreground-window checks.")
         a = self._card(rules, "Application rules", "Use process names such as chrome.exe or Discord.exe.")
         self._textbox(a, "allowed_apps", "ALLOWED APPLICATIONS", "Code.exe\nchrome.exe", 75)
+        self._pick_process_button(a, "allowed_apps", "Browse allowed applications")
         self._textbox(a, "blocked_apps", "BLOCKED APPLICATIONS", "Discord.exe\nSteam.exe", 75)
+        self._pick_process_button(a, "blocked_apps", "Browse blocked applications")
         self._switch(a, "block_vpn", "Include common VPN applications in the block list", True)
 
         phone = self._new_page("Phone companion")
@@ -426,6 +457,8 @@ class StudyLockDesktopApp:
 
     def _set_duration(self, value: str) -> None:
         self.duration_var.set(value)
+        if hasattr(self, "entries_custom"):
+            self.entries_custom.delete(0, "end")
         for key, button in self.duration_buttons.items():
             button.configure(fg_color=SAGE_DARK if key == value else INPUT)
 
