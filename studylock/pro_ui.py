@@ -75,6 +75,19 @@ def _profile_requires_phone_scan(profile: str) -> bool:
     return profile == "crunch"
 
 
+def _show_only_page(pages: dict[str, object], active_name: str) -> None:
+    """Map exactly one dashboard page; do not rely on overlapping widget stacking."""
+    if active_name not in pages:
+        raise KeyError(f"Unknown StudyLock page: {active_name}")
+    for name, page in pages.items():
+        if name == active_name:
+            # grid() restores the geometry options saved by grid_remove().
+            page.grid()
+            page.tkraise()
+        else:
+            page.grid_remove()
+
+
 class StudyLockDesktopApp:
     """Modern, navigable desktop setup. The existing session engine remains the source of enforcement."""
 
@@ -297,7 +310,12 @@ class StudyLockDesktopApp:
                 self.profile_metric = value_label
             ctk.CTkLabel(tile, text=subtitle, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(2, 13))
 
-        focus = self._card(home, "Start a focus session", "Choose a duration and describe what finishing this block means.")
+        focus = self._card(
+            home,
+            "Set your timer",
+            "1. Enter your goal.  2. Choose a lock profile and duration.  3. Press Start Focus Session below. "
+            "Choose Flowtime for a session without a fixed countdown.",
+        )
         self._entry(focus, "block_name", "SESSION GOAL", "Finish Chapter 4 practice problems")
         self.profile_var = self._var("profile", "deep")
         ctk.CTkLabel(focus, text="LOCK PROFILE", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(13, 5))
@@ -330,6 +348,25 @@ class StudyLockDesktopApp:
         self.entries_custom.delete(0, "end")
         self.entries_custom.configure(width=100)
         ctk.CTkLabel(focus, text="A session is only as good as the next action. Keep the goal small and specific.", text_color="#87968B", font=("Segoe UI", 9)).pack(anchor="w", pady=(10, 0))
+        cta = ctk.CTkFrame(focus, fg_color="transparent")
+        cta.pack(fill="x", pady=(14, 2))
+        ctk.CTkButton(
+            cta,
+            text="START FOCUS SESSION   →",
+            height=52,
+            corner_radius=13,
+            fg_color=SAGE,
+            hover_color="#8DB58F",
+            text_color="#0B140E",
+            font=("Segoe UI", 13, "bold"),
+            command=self._start_session,
+        ).pack(fill="x")
+        ctk.CTkLabel(
+            cta,
+            text="Your full-screen focus timer starts after the protection settings are applied.",
+            text_color=MUTED,
+            font=("Segoe UI", 9),
+        ).pack(anchor="center", pady=(8, 0))
 
         options = self._card(home, "Session rhythm", "A simple warm-up, recall and recovery flow.")
         audio_values = [label for _, label, _ in AUDIO_PRESETS]
@@ -347,11 +384,6 @@ class StudyLockDesktopApp:
         self._entry(options, "if_then", "WHEN I FEEL THE URGE TO QUIT", "Park the thought, breathe slowly, and do the next tiny step.")
         self._entry(options, "stake_note", "WHY THIS BLOCK MATTERS (OPTIONAL)", "")
         self._switch(options, "pause_music", "Pause currently playing media when a block starts", True)
-
-        cta = ctk.CTkFrame(home, fg_color="transparent")
-        cta.pack(fill="x", pady=(5, 20))
-        ctk.CTkButton(cta, text="START FOCUS SESSION   →", height=52, corner_radius=13, fg_color=SAGE, hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 13, "bold"), command=self._start_session).pack(fill="x")
-        ctk.CTkLabel(cta, text="You can customise websites, apps and phone alerts in the left menu before you begin.", text_color=MUTED, font=("Segoe UI", 9)).pack(anchor="center", pady=(8, 0))
 
         focus_page = self._new_page("Focus")
         timing = self._card(focus_page, "Session behaviour", "Keep the session simple. Your goal, timer and optional sound are set from Home.")
@@ -484,7 +516,7 @@ class StudyLockDesktopApp:
             "Statistics": "Weekly focus time and a small, honest history of interrupted sessions.",
             "Protection": "Network and application controls are optional and best-effort.",
         }.get(name, ""))
-        self._pages[name].tkraise()
+        _show_only_page(self._pages, name)
         for key, button in self._nav_buttons.items():
             button.configure(fg_color=SAGE_DARK if key == name else "transparent")
 
