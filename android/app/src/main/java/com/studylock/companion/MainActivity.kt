@@ -26,6 +26,16 @@ class MainActivity : Activity() {
     private lateinit var urlInput: EditText
     private lateinit var statusLine: TextView
     private var pendingStart = false
+    private var endReceiverRegistered = false
+    private val sessionEndedReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            runCatching { stopLockTask() }
+            if (::statusLine.isInitialized) {
+                statusLine.text = "Focus session ended · screen pinning released"
+                statusLine.setTextColor(sage)
+            }
+        }
+    }
     private val bg = Color.rgb(10, 16, 13)
     private val cardColor = Color.rgb(18, 29, 23)
     private val textColor = Color.rgb(242, 240, 233)
@@ -37,6 +47,14 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        val endFilter = android.content.IntentFilter(CompanionService.ACTION_SESSION_ENDED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(sessionEndedReceiver, endFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(sessionEndedReceiver, endFilter)
+        }
+        endReceiverRegistered = true
         handlePairIntent(intent)
         render()
     }
@@ -131,6 +149,11 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 31)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
         }
+        access.addView(actionButton("Pin StudyLock on this screen", Color.rgb(39, 58, 44)) {
+            runCatching { startLockTask() }
+                .onSuccess { Toast.makeText(this, "Android may ask you to confirm screen pinning.", Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(this, "Screen pinning is unavailable on this device.", Toast.LENGTH_LONG).show() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
 
         val alarm = card(body, "What happens during a focus block", "When you pick up the phone while its screen is off, or switch to another app, StudyLock reports the breach to your PC. The PC timer can pause while Android gives an escalating reminder.")
         listOf(
@@ -145,6 +168,7 @@ class MainActivity : Activity() {
         body.addView(statusLine)
         body.addView(actionButton("Stop monitoring", Color.rgb(72, 44, 40)) {
             stopService(Intent(this, CompanionService::class.java))
+            runCatching { stopLockTask() }
             statusLine.text = "Monitoring stopped."
             statusLine.setTextColor(gold)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
@@ -188,6 +212,11 @@ class MainActivity : Activity() {
         statusLine.text = "Monitoring active · keep the StudyLock notification visible"
         statusLine.setTextColor(sage)
         Toast.makeText(this, "StudyLock phone monitoring started.", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onDestroy() {
+        if (endReceiverRegistered) runCatching { unregisterReceiver(sessionEndedReceiver) }
+        super.onDestroy()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
