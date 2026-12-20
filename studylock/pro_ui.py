@@ -304,13 +304,13 @@ class StudyLockDesktopApp:
         ctk.CTkLabel(cta, text="You can customise websites, apps and phone alerts in the left menu before you begin.", text_color=MUTED, font=("Segoe UI", 9)).pack(anchor="center", pady=(8, 0))
 
         focus_page = self._new_page("Focus")
-        timing = self._card(focus_page, "Focus plan", "These controls are the same as the quick-start panel on Home.")
-        self._entry(timing, "if_then", "IF-THEN PLAN", "Park the thought, breathe slowly, and do the next tiny step.")
-        self._entry(timing, "stake_note", "PERSONAL STAKE", "")
-        self._switch(timing, "enable_recall", "Require active recall before the completion screen", True)
-        self._switch(timing, "ultimate", "Show the break and reward experience after a completed block", True)
-        self._entry(timing, "break_minutes", "BREAK LENGTH (MINUTES)", "8")
-        ctk.CTkLabel(timing, text="Session length and profile are available on the Home page.", text_color=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
+        timing = self._card(focus_page, "Session behaviour", "Keep the session simple. Your goal, timer and optional sound are set from Home.")
+        self._switch(timing, "enable_recall", "Ask for a 2-minute recall summary before completion", True,
+                     "Write what you remember before checking your notes.")
+        self._switch(timing, "ultimate", "Open the recovery and reward area after a completed session", True,
+                     "The break is separated from the focus timer.")
+        self._switch(timing, "pause_music", "Pause currently playing media when the focus block begins", True)
+        ctk.CTkLabel(timing, text="Use Home for the session goal, duration, focus sound and break length. Your last-used settings are saved on this PC.", text_color=MUTED, font=("Segoe UI", 10), wraplength=780, justify="left").pack(anchor="w", pady=(10, 0))
 
         rules = self._new_page("Websites & apps")
         c = self._card(rules, "Website rules", "One domain per line. Use an allowlist for study sites and a denylist for distractions.")
