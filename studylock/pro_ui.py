@@ -1,0 +1,576 @@
+from __future__ import annotations
+
+import base64
+import json
+import os
+import sys
+import tkinter as tk
+from io import BytesIO
+from pathlib import Path
+from tkinter import messagebox
+
+import customtkinter as ctk
+from PIL import Image
+
+from studylock.adult_blocklist import ADULT_DOMAINS
+from studylock.network import DEFAULT_VPN_PROCESSES, SAFESEARCH_HOST_LINES
+from studylock.overlay import hash_pw
+from studylock.session import load_stats
+from studylock.sounds import AUDIO_PRESETS
+
+APP_BG = "#0A100D"
+SIDEBAR = "#0D1712"
+SURFACE = "#121D17"
+SURFACE_2 = "#17251D"
+INPUT = "#0D1712"
+TEXT = "#F2F0E9"
+MUTED = "#A1ADA3"
+SAGE = "#A7C5A5"
+SAGE_DARK = "#203A2A"
+GOLD = "#E0B05C"
+RED = "#DB7D70"
+BORDER = "#29392E"
+
+DEFAULT_DISTRACTORS = [
+    "youtube.com", "youtu.be", "twitter.com", "x.com", "instagram.com",
+    "facebook.com", "reddit.com", "tiktok.com", "netflix.com", "twitch.tv",
+    "discord.com",
+]
+
+
+def _resource_path(*parts: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base.joinpath(*parts)
+
+
+def _settings_path() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "StudyLock" / "preferences.json"
+
+
+def _read_preferences() -> dict:
+    try:
+        data = json.loads(_settings_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _domain(raw: str) -> str:
+    value = raw.strip().lower()
+    value = value.removeprefix("https://").removeprefix("http://")
+    return value.split("/")[0].split(":")[0].removeprefix("www.")
+
+
+def _lines(value: str) -> list[str]:
+    out: list[str] = []
+    for line in value.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and line not in out:
+            out.append(line)
+    return out
+
+
+class StudyLockDesktopApp:
+    """Modern, navigable desktop setup. The existing session engine remains the source of enforcement."""
+
+    def __init__(self) -> None:
+        ctk.set_appearance_mode("dark")
+        ctk.set_default_color_theme("green")
+        self.root = ctk.CTk()
+        self.root.title("StudyLock")
+        self.root.geometry("1180x790")
+        self.root.minsize(980, 680)
+        self.root.configure(fg_color=APP_BG)
+        try:
+            icon_path = _resource_path("assets", "StudyLock.ico")
+            if icon_path.exists():
+                self.root.iconbitmap(str(icon_path))
+        except Exception:
+            pass
+        self.root.grid_columnconfigure(1, weight=1)
+        self.root.grid_rowconfigure(0, weight=1)
+        self.session: dict | None = None
+        self.prefs = _read_preferences()
+        self._vars: dict[str, tk.Variable] = {}
+        self._entries: dict[str, ctk.CTkEntry] = {}
+        self._boxes: dict[str, ctk.CTkTextbox] = {}
+        self._nav_buttons: dict[str, ctk.CTkButton] = {}
+        self._pages: dict[str, ctk.CTkScrollableFrame] = {}
+
+        self._build_sidebar()
+        self._build_workspace()
+        self._build_pages()
+        self.show_page("Home")
+        self.root.protocol("WM_DELETE_WINDOW", self._close)
+
+    def _var(self, key: str, default):
+        if key not in self._vars:
+            saved = self.prefs.get(key, default)
+            if isinstance(default, bool):
+                self._vars[key] = tk.BooleanVar(value=bool(saved))
+            else:
+                self._vars[key] = tk.StringVar(value=str(saved))
+        return self._vars[key]
+
+    def _build_sidebar(self) -> None:
+        side = ctk.CTkFrame(self.root, width=224, corner_radius=0, fg_color=SIDEBAR)
+        side.grid(row=0, column=0, sticky="nsew")
+        side.grid_propagate(False)
+        side.grid_rowconfigure(8, weight=1)
+
+        logo_box = ctk.CTkFrame(side, fg_color="transparent")
+        logo_box.pack(fill="x", padx=18, pady=(24, 16))
+        try:
+            raw = (_resource_path("assets", "studylock-logo.webp.b64")).read_text(encoding="ascii")
+            logo = Image.open(BytesIO(base64.b64decode(raw))).convert("RGB")
+            self.logo_image = ctk.CTkImage(light_image=logo, dark_image=logo, size=(76, 76))
+            ctk.CTkLabel(logo_box, text="", image=self.logo_image).pack(anchor="w")
+        except Exception:
+            mark = ctk.CTkFrame(logo_box, width=64, height=64, corner_radius=18, fg_color=SAGE_DARK)
+            mark.pack(anchor="w")
+            mark.pack_propagate(False)
+            ctk.CTkLabel(mark, text="S", text_color=SAGE, font=("Segoe UI", 32, "bold")).place(relx=.5, rely=.5, anchor="center")
+
+        ctk.CTkLabel(logo_box, text="STUDYLOCK", text_color=TEXT, font=("Segoe UI", 18, "bold")).pack(anchor="w", pady=(10, 0))
+        ctk.CTkLabel(logo_box, text="FOCUS SYSTEM", text_color=GOLD, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(1, 0))
+
+        ctk.CTkLabel(side, text="WORKSPACE", text_color="#718176", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=22, pady=(18, 8))
+        for name, glyph, subtitle in [
+            ("Home", "◈", "Overview"),
+            ("Focus", "◷", "Session setup"),
+            ("Websites & apps", "⌘", "Distraction rules"),
+            ("Phone companion", "▣", "Android + QR"),
+            ("Statistics", "▥", "Your progress"),
+            ("Protection", "⛨", "Advanced controls"),
+        ]:
+            button = ctk.CTkButton(
+                side, text=f"   {glyph}    {name}", anchor="w", height=44,
+                corner_radius=12, fg_color="transparent", hover_color=SURFACE_2,
+                text_color=TEXT, font=("Segoe UI", 12, "bold"),
+                command=lambda n=name: self.show_page(n),
+            )
+            button.pack(fill="x", padx=12, pady=3)
+            self._nav_buttons[name] = button
+
+        footer = ctk.CTkFrame(side, fg_color="transparent")
+        footer.pack(side="bottom", fill="x", padx=18, pady=20)
+        ctk.CTkFrame(footer, height=1, fg_color=BORDER).pack(fill="x", pady=(0, 12))
+        ctk.CTkLabel(footer, text="LOCAL-FIRST BY DESIGN", text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        ctk.CTkLabel(footer, text="Your sessions stay on this PC.", text_color="#748278", font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
+
+    def _build_workspace(self) -> None:
+        self.workspace = ctk.CTkFrame(self.root, fg_color=APP_BG, corner_radius=0)
+        self.workspace.grid(row=0, column=1, sticky="nsew", padx=(0, 22), pady=18)
+        self.workspace.grid_columnconfigure(0, weight=1)
+        self.workspace.grid_rowconfigure(1, weight=1)
+        self.topbar = ctk.CTkFrame(self.workspace, fg_color="transparent")
+        self.topbar.grid(row=0, column=0, sticky="ew", padx=10, pady=(0, 14))
+        self.page_title = ctk.CTkLabel(self.topbar, text="Good to see you.", text_color=TEXT, font=("Segoe UI", 25, "bold"))
+        self.page_title.pack(anchor="w")
+        self.page_subtitle = ctk.CTkLabel(self.topbar, text="Make the next block count.", text_color=MUTED, font=("Segoe UI", 11))
+        self.page_subtitle.pack(anchor="w", pady=(3, 0))
+        self.page_host = ctk.CTkFrame(self.workspace, fg_color="transparent")
+        self.page_host.grid(row=1, column=0, sticky="nsew")
+        self.page_host.grid_columnconfigure(0, weight=1)
+        self.page_host.grid_rowconfigure(0, weight=1)
+
+    def _new_page(self, name: str) -> ctk.CTkScrollableFrame:
+        page = ctk.CTkScrollableFrame(
+            self.page_host, fg_color="transparent",
+            scrollbar_button_color="#34483A", scrollbar_button_hover_color=SAGE_DARK,
+        )
+        page.grid(row=0, column=0, sticky="nsew")
+        self._pages[name] = page
+        return page
+
+    @staticmethod
+    def _heading(parent, text: str, note: str | None = None) -> None:
+        ctk.CTkLabel(parent, text=text, text_color=TEXT, font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(4, 3))
+        if note:
+            ctk.CTkLabel(parent, text=note, text_color=MUTED, font=("Segoe UI", 10), wraplength=820, justify="left").pack(anchor="w", pady=(0, 10))
+
+    def _card(self, parent, title: str, note: str | None = None):
+        card = ctk.CTkFrame(parent, fg_color=SURFACE, corner_radius=16, border_width=1, border_color=BORDER)
+        card.pack(fill="x", pady=(0, 12))
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.pack(fill="x", padx=18, pady=16)
+        if title:
+            ctk.CTkLabel(inner, text=title, text_color=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        if note:
+            ctk.CTkLabel(inner, text=note, text_color=MUTED, font=("Segoe UI", 10), wraplength=800, justify="left").pack(anchor="w", pady=(3, 9))
+        return inner
+
+    def _entry(self, parent, key: str, label: str, default: str, placeholder: str = "") -> ctk.CTkEntry:
+        ctk.CTkLabel(parent, text=label, text_color=MUTED, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 5))
+        entry = ctk.CTkEntry(
+            parent, height=39, corner_radius=10, fg_color=INPUT, border_color=BORDER,
+            text_color=TEXT, placeholder_text=placeholder or label,
+        )
+        entry.pack(fill="x", pady=(0, 3))
+        entry.insert(0, str(self.prefs.get(key, default)))
+        self._entries[key] = entry
+        return entry
+
+    def _textbox(self, parent, key: str, label: str, default: str, height: int = 100, note: str = ""):
+        ctk.CTkLabel(parent, text=label, text_color=MUTED, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 5))
+        if note:
+            ctk.CTkLabel(parent, text=note, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 4))
+        box = ctk.CTkTextbox(parent, height=height, corner_radius=10, fg_color=INPUT, border_color=BORDER, border_width=1, text_color=TEXT, font=("Consolas", 10))
+        box.pack(fill="x", pady=(0, 5))
+        box.insert("1.0", str(self.prefs.get(key, default)))
+        self._boxes[key] = box
+        return box
+
+    def _switch(self, parent, key: str, label: str, default: bool, note: str = ""):
+        value = self._var(key, default)
+        wrap = ctk.CTkFrame(parent, fg_color="transparent")
+        wrap.pack(fill="x", pady=5)
+        sw = ctk.CTkSwitch(wrap, text=label, variable=value, onvalue=True, offvalue=False, text_color=TEXT, progress_color=SAGE_DARK, button_color=SAGE, font=("Segoe UI", 11, "bold"))
+        sw.pack(anchor="w")
+        if note:
+            ctk.CTkLabel(wrap, text=note, text_color="#78877D", font=("Segoe UI", 9), wraplength=790, justify="left").pack(anchor="w", padx=(4, 0), pady=(3, 0))
+        return value
+
+    def _build_pages(self) -> None:
+        home = self._new_page("Home")
+        stats = load_stats()
+        hero = ctk.CTkFrame(home, fg_color=SURFACE_2, corner_radius=18, border_width=1, border_color="#38523F")
+        hero.pack(fill="x", pady=(0, 12))
+        hero_in = ctk.CTkFrame(hero, fg_color="transparent")
+        hero_in.pack(fill="x", padx=22, pady=22)
+        ctk.CTkLabel(hero_in, text="BUILD A QUIETER WORKDAY", text_color=GOLD, font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        ctk.CTkLabel(hero_in, text="One session. One clear finish line.", text_color=TEXT, font=("Segoe UI", 25, "bold")).pack(anchor="w", pady=(8, 4))
+        ctk.CTkLabel(hero_in, text="StudyLock blocks the distractions you choose, keeps your timer visible, and helps you return when attention slips.", text_color=MUTED, font=("Segoe UI", 11), wraplength=760, justify="left").pack(anchor="w")
+
+        row = ctk.CTkFrame(home, fg_color="transparent")
+        row.pack(fill="x", pady=(0, 12))
+        for title, value, subtitle in [
+            ("THIS WEEK", f"{int(stats.get('weekly_minutes', 0)):,} min", "Protected focus time"),
+            ("ACTIVE PROFILE", "Deep Lock", "Customisable protection"),
+            ("YOUR DATA", "On this PC", "No account required"),
+        ]:
+            tile = ctk.CTkFrame(row, fg_color=SURFACE, corner_radius=14, border_width=1, border_color=BORDER)
+            tile.pack(side="left", expand=True, fill="x", padx=(0, 8))
+            ctk.CTkLabel(tile, text=title, text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=14, pady=(13, 3))
+            value_label = ctk.CTkLabel(tile, text=value, text_color=TEXT, font=("Segoe UI", 19, "bold"))
+            value_label.pack(anchor="w", padx=14)
+            if title == "DEFAULT MODE":
+                self.profile_metric = value_label
+            ctk.CTkLabel(tile, text=subtitle, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(2, 13))
+
+        focus = self._card(home, "Start a focus session", "Choose a duration and describe what finishing this block means.")
+        self._entry(focus, "block_name", "SESSION GOAL", "Finish Chapter 4 practice problems")
+        self.profile_var = self._var("profile", "deep")
+        ctk.CTkLabel(focus, text="LOCK PROFILE", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(13, 5))
+        profile_row = ctk.CTkFrame(focus, fg_color="transparent")
+        profile_row.pack(fill="x")
+        self.profile_buttons = {}
+        for key, title, desc in [
+            ("gentle", "Gentle Flow", "Flowtime · shorter urge pause"),
+            ("deep", "Deep Lock", "Allowlist · stronger guard"),
+            ("crunch", "Exam Crunch", "Phone pairing required"),
+        ]:
+            b = ctk.CTkButton(profile_row, text=f"{title}\n{desc}", height=58, corner_radius=11, fg_color=SAGE_DARK if self.profile_var.get() == key else INPUT, hover_color="#2A4934", text_color=TEXT, font=("Segoe UI", 10, "bold"), command=lambda k=key: self._set_profile(k))
+            b.pack(side="left", expand=True, fill="x", padx=(0, 7))
+            self.profile_buttons[key] = b
+
+        ctk.CTkLabel(focus, text="SESSION LENGTH", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(14, 5))
+        duration_row = ctk.CTkFrame(focus, fg_color="transparent")
+        duration_row.pack(fill="x")
+        self.duration_var = self._var("duration", "90")
+        self.duration_buttons = {}
+        for label, value in [("5 min", "warmup5"), ("Flowtime", "flowtime"), ("50 min", "50"), ("90 min", "90"), ("2 hours", "120"), ("3 hours", "180")]:
+            b = ctk.CTkButton(duration_row, text=label, height=34, corner_radius=9, fg_color=SAGE_DARK if self.duration_var.get() == value else INPUT, hover_color="#2A4934", text_color=TEXT, font=("Segoe UI", 9, "bold"), command=lambda v=value: self._set_duration(v))
+            b.pack(side="left", expand=True, fill="x", padx=(0, 5))
+            self.duration_buttons[value] = b
+        custom_row = ctk.CTkFrame(focus, fg_color="transparent")
+        custom_row.pack(fill="x", pady=(8, 0))
+        ctk.CTkLabel(custom_row, text="Or custom duration in minutes", text_color=MUTED, font=("Segoe UI", 10)).pack(side="left")
+        self._entry(custom_row, "custom_minutes", "", "", "e.g. 75")
+        self.entries_custom = self._entries["custom_minutes"]
+        self.entries_custom.configure(width=100)
+        ctk.CTkLabel(focus, text="A session is only as good as the next action. Keep the goal small and specific.", text_color="#87968B", font=("Segoe UI", 9)).pack(anchor="w", pady=(10, 0))
+
+        options = self._card(home, "Session rhythm", "A simple warm-up, recall and recovery flow.")
+        audio_values = [label for _, label, _ in AUDIO_PRESETS]
+        audio_key_to_label = {key: label for key, label, _ in AUDIO_PRESETS}
+        audio_label_to_key = {label: key for key, label, _ in AUDIO_PRESETS}
+        audio_default = audio_key_to_label.get(self.prefs.get("audio_preset", "none"), audio_values[0])
+        ctk.CTkLabel(options, text="Focus sound", text_color=MUTED, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(5, 4))
+        self.audio_menu = ctk.CTkOptionMenu(options, values=audio_values, fg_color=INPUT, button_color=SAGE_DARK, button_hover_color="#2A4934", dropdown_fg_color=SURFACE, text_color=TEXT, command=lambda label: setattr(self, "audio_preset", audio_label_to_key.get(label, "none")))
+        self.audio_menu.pack(anchor="w")
+        self.audio_menu.set(audio_default)
+        self.audio_preset = audio_label_to_key.get(audio_default, "none")
+        self._switch(options, "enable_recall", "2-minute active-recall checkpoint before unlock", True)
+        self._switch(options, "ultimate", "Open the rest and reward area after a completed block", True)
+        self._entry(options, "break_minutes", "REWARD BREAK (MINUTES)", "8")
+        self._entry(options, "if_then", "WHEN I FEEL THE URGE TO QUIT", "Park the thought, breathe slowly, and do the next tiny step.")
+        self._entry(options, "stake_note", "WHY THIS BLOCK MATTERS (OPTIONAL)", "")
+        self._switch(options, "pause_music", "Pause currently playing media when a block starts", True)
+
+        cta = ctk.CTkFrame(home, fg_color="transparent")
+        cta.pack(fill="x", pady=(5, 20))
+        ctk.CTkButton(cta, text="START FOCUS SESSION   →", height=52, corner_radius=13, fg_color=SAGE, hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 13, "bold"), command=self._start_session).pack(fill="x")
+        ctk.CTkLabel(cta, text="You can customise websites, apps and phone alerts in the left menu before you begin.", text_color=MUTED, font=("Segoe UI", 9)).pack(anchor="center", pady=(8, 0))
+
+        focus_page = self._new_page("Focus")
+        timing = self._card(focus_page, "Session behaviour", "Keep the session simple. Your goal, timer and optional sound are set from Home.")
+        self._switch(timing, "enable_recall", "Ask for a 2-minute recall summary before completion", True,
+                     "Write what you remember before checking your notes.")
+        self._switch(timing, "ultimate", "Open the recovery and reward area after a completed session", True,
+                     "The break is separated from the focus timer.")
+        self._switch(timing, "pause_music", "Pause currently playing media when the focus block begins", True)
+        ctk.CTkLabel(timing, text="Use Home for the session goal, duration, focus sound and break length. Your last-used settings are saved on this PC.", text_color=MUTED, font=("Segoe UI", 10), wraplength=780, justify="left").pack(anchor="w", pady=(10, 0))
+
+        rules = self._new_page("Websites & apps")
+        c = self._card(rules, "Website rules", "One domain per line. Use an allowlist for study sites and a denylist for distractions.")
+        self._textbox(c, "allowed_sites", "ALLOWED WEBSITES", "wikipedia.org\ngithub.com\nstackoverflow.com\ndocs.python.org", 100)
+        self._textbox(c, "custom_blocked_domains", "ALWAYS BLOCK THESE DOMAINS", "youtube.com\nreddit.com\ninstagram.com", 100)
+        self._textbox(c, "blocked_keywords", "BLOCKED URL / WINDOW KEYWORDS", "shorts\nreels\nnetflix", 75, "Keywords apply to the local proxy and supported foreground-window checks.")
+        a = self._card(rules, "Application rules", "Use process names such as chrome.exe or Discord.exe.")
+        self._textbox(a, "allowed_apps", "ALLOWED APPLICATIONS", "Code.exe\nchrome.exe", 75)
+        self._textbox(a, "blocked_apps", "BLOCKED APPLICATIONS", "Discord.exe\nSteam.exe", 75)
+        self._switch(a, "block_vpn", "Include common VPN applications in the block list", True)
+
+        phone = self._new_page("Phone companion")
+        c = self._card(phone, "Connect your phone", "Scan the desktop QR code while both devices are on the same local network. The browser companion works without installing an APK.")
+        self._switch(c, "enable_phone_lock", "Enable Wi-Fi QR phone companion", True)
+        self._switch(c, "require_phone_lock", "Require a phone scan before the countdown starts", False)
+        self._switch(c, "pause_on_phone_breach", "Pause the Windows timer when the phone leaves StudyLock", True)
+        ctk.CTkLabel(c, text="Native Android companion", text_color=TEXT, font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=(16, 3))
+        ctk.CTkLabel(c, text="The APK can keep monitoring while you switch apps. It reports breaches to the PC and uses an escalating voice + vibration reminder. It cannot silently disable Android's app switcher.", text_color=MUTED, font=("Segoe UI", 10), wraplength=800, justify="left").pack(anchor="w", pady=(0, 8))
+        self._switch(c, "android_companion_enabled", "Use native Android monitoring when the APK is installed", True)
+        self._switch(c, "android_pickup_alarm", "Alert when the phone is picked up while screen is off", True)
+        self._switch(c, "android_app_switch_alarm", "Alert when another app comes to the foreground", True)
+        self._switch(c, "android_voice_alarm", "Speak the accountability reminder", True)
+        self._switch(c, "android_vibration_alarm", "Use strong escalating vibration", True)
+        self._entry(c, "android_alarm_interval", "REMINDER INTERVAL (SECONDS)", "5")
+        self._entry(c, "android_phrase_one", "VOICE LINE 1", "he is cheating.")
+        self._entry(c, "android_phrase_two", "VOICE LINE 2", "he is cheating with his future.")
+        self._textbox(c, "android_blocked_packages", "EXTRA PACKAGES FOR THE OPTIONAL ADB BRIDGE", "", 72, "The native APK already alerts on any foreground app change; this field only extends the separate legacy ADB block list.")
+        adb = self._card(phone, "Optional ADB bridge", "For users who already have Android debugging enabled. Not required for the native APK.")
+        self._switch(adb, "enable_adb_block", "Enable legacy ADB app blocking", False)
+        self._entry(adb, "adb_wireless_addr", "WIRELESS ADB IP:PORT (LEAVE BLANK FOR USB)", "")
+
+        protection = self._new_page("Protection")
+        c = self._card(protection, "Windows protection layers", "Choose which layers to apply when a session begins. Some options need administrator rights.")
+        self._switch(c, "ban_adult", "Block adult domains through the hosts file", True)
+        self._switch(c, "family_dns", "Use CleanBrowsing Family DNS (saves and restores previous settings)", True)
+        self._switch(c, "safe_search", "Apply supported Safe Search host rules", True)
+        self._switch(c, "use_proxy", "Enable the local website filtering proxy", True)
+        self._switch(c, "strict_allowlist", "Strict mode: only allow websites listed in the allowlist", True)
+        self._switch(c, "use_password", "Require an emergency password after the urge gate", False)
+        self._entry(c, "emergency_password", "EMERGENCY PASSWORD", "", "Enter a password for emergency unlock")
+        ctk.CTkLabel(c, text="Protection is designed to add friction for self-control. It is not a secure Windows kiosk and administrators can still bypass some layers.", text_color=GOLD, font=("Segoe UI", 9), wraplength=800, justify="left").pack(anchor="w", pady=(12, 0))
+
+        stats_page = self._new_page("Statistics")
+        stats_data = load_stats()
+        summary = self._card(stats_page, "Your focus, measured", "Progress is saved locally on this PC. An early exit is recorded as data, not as a reset.")
+        stat_row = ctk.CTkFrame(summary, fg_color="transparent")
+        stat_row.pack(fill="x", pady=(8, 0))
+        stat_values = [
+            ("THIS WEEK", f"{int(stats_data.get('weekly_minutes', 0)):,} min", "Protected time"),
+            ("BLOCKS HELD", str(int(stats_data.get("sessions_held", 0))), "Completed sessions"),
+            ("EARLY EXITS", str(len(stats_data.get("relapse_log") or [])), "Recent entries"),
+        ]
+        for heading, number, caption in stat_values:
+            tile = ctk.CTkFrame(stat_row, fg_color=INPUT, corner_radius=12)
+            tile.pack(side="left", expand=True, fill="x", padx=(0, 8))
+            ctk.CTkLabel(tile, text=heading, text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=12, pady=(11, 3))
+            ctk.CTkLabel(tile, text=number, text_color=TEXT, font=("Segoe UI", 19, "bold")).pack(anchor="w", padx=12)
+            ctk.CTkLabel(tile, text=caption, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=12, pady=(2, 11))
+
+        history = self._card(stats_page, "Recent early exits", "These entries help you spot when focus becomes difficult. The app keeps the latest 30.")
+        relapse_log = list(stats_data.get("relapse_log") or [])
+        if not relapse_log:
+            ctk.CTkLabel(history, text="No early exits recorded. Keep the next goal small and specific.", text_color=MUTED, font=("Segoe UI", 10)).pack(anchor="w", pady=(8, 0))
+        else:
+            for item in reversed(relapse_log[-8:]):
+                line = ctk.CTkFrame(history, fg_color=INPUT, corner_radius=10)
+                line.pack(fill="x", pady=4)
+                top = ctk.CTkFrame(line, fg_color="transparent")
+                top.pack(fill="x", padx=11, pady=(8, 2))
+                ctk.CTkLabel(top, text=str(item.get("at") or "Earlier session"), text_color=TEXT, font=("Segoe UI", 10, "bold")).pack(side="left")
+                ctk.CTkLabel(top, text=f"{int(item.get('minutes', 0))} min", text_color=GOLD, font=("Segoe UI", 10, "bold")).pack(side="right")
+                reason = str(item.get("reason") or "Unspecified")
+                ctk.CTkLabel(line, text=reason, text_color=MUTED, font=("Segoe UI", 9), wraplength=760, justify="left").pack(anchor="w", padx=11, pady=(0, 8))
+
+    def _set_profile(self, key: str) -> None:
+        self.profile_var.set(key)
+        if hasattr(self, "profile_metric"):
+            self.profile_metric.configure(text={"gentle": "Gentle Flow", "deep": "Deep Lock", "crunch": "Exam Crunch"}.get(key, key))
+        for name, button in self.profile_buttons.items():
+            button.configure(fg_color=SAGE_DARK if name == key else INPUT)
+        if key == "gentle":
+            self._set_duration("flowtime")
+            if "strict_allowlist" in self._vars: self._vars["strict_allowlist"].set(False)
+            if "require_phone_lock" in self._vars: self._vars["require_phone_lock"].set(False)
+            if "pause_on_phone_breach" in self._vars: self._vars["pause_on_phone_breach"].set(True)
+        elif key == "deep":
+            self._set_duration("90")
+            if "strict_allowlist" in self._vars: self._vars["strict_allowlist"].set(True)
+            if "enable_phone_lock" in self._vars: self._vars["enable_phone_lock"].set(True)
+        else:
+            self._set_duration("90")
+            if "enable_phone_lock" in self._vars: self._vars["enable_phone_lock"].set(True)
+            if "require_phone_lock" in self._vars: self._vars["require_phone_lock"].set(True)
+            if "pause_on_phone_breach" in self._vars: self._vars["pause_on_phone_breach"].set(True)
+            for setting in ("ban_adult", "family_dns", "safe_search", "block_vpn", "strict_allowlist"):
+                if setting in self._vars: self._vars[setting].set(True)
+
+    def _set_duration(self, value: str) -> None:
+        self.duration_var.set(value)
+        for key, button in self.duration_buttons.items():
+            button.configure(fg_color=SAGE_DARK if key == value else INPUT)
+
+    def show_page(self, name: str) -> None:
+        self.page_title.configure(text={
+            "Home": "Good to see you.",
+            "Focus": "Shape your session.",
+            "Websites & apps": "Choose what stays out.",
+            "Phone companion": "Keep your phone accountable.",
+            "Statistics": "See the work add up.",
+            "Protection": "Tune your guardrails.",
+        }.get(name, name))
+        self.page_subtitle.configure(text={
+            "Home": "Make the next block count.",
+            "Focus": "Small goals. Clear finish lines. A deliberate recovery break.",
+            "Websites & apps": "Build a study allowlist and remove the usual rabbit holes.",
+            "Phone companion": "QR sync for every phone. Native monitoring on Android.",
+            "Statistics": "Weekly focus time and a small, honest history of interrupted sessions.",
+            "Protection": "Network and application controls are optional and best-effort.",
+        }.get(name, ""))
+        self._pages[name].tkraise()
+        for key, button in self._nav_buttons.items():
+            button.configure(fg_color=SAGE_DARK if key == name else "transparent")
+
+    def _save_preferences(self, password: str = "") -> None:
+        data = {}
+        for key, value in self._vars.items():
+            data[key] = value.get()
+        for key, widget in self._entries.items():
+            if key == "custom_minutes":
+                continue
+            data[key] = widget.get()
+        for key, widget in self._boxes.items():
+            data[key] = widget.get("1.0", "end").strip()
+        data.pop("emergency_password", None)
+        data["audio_preset"] = self.audio_preset
+        path = _settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def _start_session(self) -> None:
+        try:
+            custom = self._entries["custom_minutes"].get().strip()
+            selected = self.duration_var.get()
+            mode = "countdown"
+            is_warmup = False
+            if custom:
+                if not custom.isdigit() or int(custom) <= 0 or int(custom) > 1440:
+                    raise ValueError("Custom duration must be between 1 and 1440 minutes.")
+                minutes = int(custom)
+            elif selected == "flowtime":
+                mode, minutes = "flowtime", 0
+            elif selected == "warmup5":
+                minutes, is_warmup = 5, True
+            else:
+                minutes = int(selected)
+
+            def text(key: str) -> str:
+                return self._entries[key].get().strip() if key in self._entries else ""
+            def area(key: str) -> list[str]:
+                return _lines(self._boxes[key].get("1.0", "end")) if key in self._boxes else []
+            def yes(key: str, default: bool = False) -> bool:
+                return bool(self._vars[key].get()) if key in self._vars else default
+
+            allowed_sites = [_domain(x) for x in area("allowed_sites")]
+            allowed_sites = [x for x in allowed_sites if x]
+            custom_blocked = [_domain(x) for x in area("custom_blocked_domains")]
+            custom_blocked = [x for x in custom_blocked if x]
+            blocked = list(ADULT_DOMAINS) if yes("ban_adult", True) else []
+            allowed = set(allowed_sites)
+            for domain in DEFAULT_DISTRACTORS:
+                if _domain(domain) not in allowed and domain not in allowed:
+                    blocked.append(domain)
+            blocked.extend(x for x in custom_blocked if x not in blocked)
+            apps_block = area("blocked_apps")
+            if yes("block_vpn", True):
+                apps_block = list(dict.fromkeys(apps_block + DEFAULT_VPN_PROCESSES))
+            extra_hosts = list(SAFESEARCH_HOST_LINES) if yes("safe_search", True) else []
+
+            password_hash = None
+            if yes("use_password", False):
+                password = text("emergency_password")
+                if not password:
+                    raise ValueError("Enter the emergency password, or switch that option off.")
+                password_hash = hash_pw(password)
+
+            break_minutes = int(text("break_minutes") or "8")
+            if break_minutes < 1 or break_minutes > 180:
+                raise ValueError("Break duration must be between 1 and 180 minutes.")
+            alarm_interval = int(text("android_alarm_interval") or "5")
+            if alarm_interval < 3 or alarm_interval > 30:
+                raise ValueError("Android reminder interval must be between 3 and 30 seconds.")
+
+            profile = self.profile_var.get()
+            now = __import__("time").time()
+            end = now + (12 * 3600 if mode == "flowtime" else minutes * 60)
+            companion = {
+                "enabled": yes("android_companion_enabled", True),
+                "pickup_alarm": yes("android_pickup_alarm", True),
+                "app_switch_alarm": yes("android_app_switch_alarm", True),
+                "voice_alarm": yes("android_voice_alarm", True),
+                "vibration_alarm": yes("android_vibration_alarm", True),
+                "repeat_seconds": alarm_interval,
+                "phrase_one": text("android_phrase_one") or "he is cheating.",
+                "phrase_two": text("android_phrase_two") or "he is cheating with his future.",
+                "extra_packages": area("android_blocked_packages"),
+            }
+            session = {
+                "start_unix": now, "end_unix": end, "minutes": minutes, "mode": mode,
+                "is_warmup": is_warmup, "profile": profile,
+                "urge_gate_seconds": 20 if profile == "gentle" else 90,
+                "audio_preset": self.audio_preset,
+                "block_name": text("block_name") or "Study block",
+                "if_then": text("if_then"), "stake_note": text("stake_note"),
+                "ultimate": yes("ultimate", True), "enable_recall": yes("enable_recall", True),
+                "break_minutes": break_minutes,
+                "allowed_apps": area("allowed_apps"), "blocked_apps": apps_block,
+                "allowed_sites": allowed_sites, "blocked_domains": blocked,
+                "custom_blocked_domains": custom_blocked, "blocked_keywords": area("blocked_keywords"),
+                "extra_hosts_lines": extra_hosts,
+                "use_proxy": yes("use_proxy", True), "strict_allowlist": yes("strict_allowlist", True),
+                "use_family_dns": yes("family_dns", True), "pause_music": yes("pause_music", True),
+                "enable_phone_lock": yes("enable_phone_lock", True),
+                "require_phone_lock": yes("require_phone_lock", False),
+                "pause_on_phone_breach": yes("pause_on_phone_breach", True),
+                "enable_adb_block": yes("enable_adb_block", False),
+                "adb_wireless_addr": text("adb_wireless_addr"),
+                "android_blocked_packages": area("android_blocked_packages"),
+                "android_companion": companion, "pw_hash": password_hash,
+                "created": now,
+            }
+            if session["require_phone_lock"] and not session["enable_phone_lock"]:
+                raise ValueError("Enable the QR phone companion before requiring a phone scan.")
+            self._save_preferences()
+            self.session = session
+            self.root.destroy()
+        except (ValueError, KeyError) as exc:
+            messagebox.showerror("StudyLock", str(exc), parent=self.root)
+
+    def _close(self) -> None:
+        try:
+            self._save_preferences()
+        except OSError:
+            pass
+        self.session = None
+        self.root.destroy()
+
+    def run(self) -> dict | None:
+        self.root.mainloop()
+        return self.session
+
+
+def run_desktop() -> dict | None:
+    return StudyLockDesktopApp().run()
