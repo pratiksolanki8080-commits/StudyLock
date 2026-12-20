@@ -318,6 +318,7 @@ _MOBILE_HTML = r"""<!DOCTYPE html>
 
   <div class="bottom">
     <div class="row-actions">
+      <button class="btn-sm" id="androidBtn">Open Android companion</button>
       <a class="btn-sm" style="text-decoration:none;color:var(--amber);" href="shortcuts://run-shortcut?name=StudyLockOn">iOS Focus Shortcut</a>
       <button class="btn-sm" id="dimBtn">OLED Dim</button>
     </div>
@@ -500,6 +501,11 @@ _MOBILE_HTML = r"""<!DOCTYPE html>
     requestWake();
   });
 
+  document.getElementById("androidBtn").addEventListener("click", () => {
+    const target = "studylock://pair?url=" + encodeURIComponent(window.location.href);
+    window.location.href = target;
+  });
+
   document.getElementById("dimBtn").addEventListener("click", () => {
     dimmed = !dimmed;
     document.body.style.opacity = dimmed ? "0.35" : "1";
@@ -556,6 +562,7 @@ class PhoneLockServer:
         stake_note: str = "",
         port: int = PHONE_PORT,
         on_park: Callable[[str], None] | None = None,
+        android_companion: dict | None = None,
     ) -> None:
         self.port = port
         self.token = secrets.token_hex(16)
@@ -574,6 +581,7 @@ class PhoneLockServer:
             "end_unix": float(end_unix),
             "if_then": if_then or "",
             "stake_note": stake_note or "",
+            "android_companion": dict(android_companion or {}),
             "paired": False,
             "connected": False,
             "breached": False,
