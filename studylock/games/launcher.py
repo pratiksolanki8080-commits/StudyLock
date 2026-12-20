@@ -7,7 +7,7 @@ import time
 import webbrowser
 import tkinter as tk
 
-from studylock.sounds import pause_media, pause_spotify_media, play_loop, play_once, stop_sounds
+from studylock.sounds import pause_spotify_media, play_loop, play_once, stop_sounds
 
 SPOTIFY_FOCUS = "".join(["https://", "open.", "spotify", ".com/genre/0JQ5DJlgRkc0ujFHUshtpT"])
 SPOTIFY_URI = "spotify:search:lofi%20focus"
