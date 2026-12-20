@@ -323,13 +323,13 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
 
 
 class SetupUI:
-    BG = "#0E1014"
-    CARD = "#161920"
-    FG = "#EAE6DF"
-    MUTED = "#9AA0A6"
-    ACCENT = "#81B29A"
-    AMBER = "#D4A373"
-    INPUT = "#1E222B"
+    BG = "#0A100D"
+    CARD = "#121D17"
+    FG = "#F2F0E9"
+    MUTED = "#A1ADA3"
+    ACCENT = "#A7C5A5"
+    AMBER = "#E0B05C"
+    INPUT = "#0D1712"
 
     def __init__(self) -> None:
         self.root = tk.Tk()
