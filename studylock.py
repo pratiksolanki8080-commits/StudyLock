@@ -226,6 +226,12 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
             except Exception:
                 pass
 
+    def on_timer_sync(new_start_unix: float, new_end_unix: float, new_mode: str) -> None:
+        session["start_unix"] = new_start_unix
+        session["end_unix"] = new_end_unix
+        session["mode"] = new_mode
+        save_session(session)
+
     def on_unlock(result: dict) -> None:
         held = bool(result.get("held", True))
         parked = result.get("parking_lot") or []
@@ -264,6 +270,7 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
         urge_gate_seconds=int(session.get("urge_gate_seconds") or 90),
         blocked_keywords=blocked_keywords,
         on_extend=on_extend,
+        on_timer_sync=on_timer_sync,
         phone_lock=_PHONE_SERVER,
         adb_blocker=_ADB_BLOCKER,
         require_phone_lock=bool(session.get("require_phone_lock", False)),
