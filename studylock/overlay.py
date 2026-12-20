@@ -1391,6 +1391,12 @@ class StudyOverlay:
         self.root.after(0, self._tick)
 
     def _open_break_spotify(self) -> None:
+        # Drop the overlay's topmost flag before asking Windows to foreground
+        # Spotify; otherwise the fullscreen shield can cover the player window.
+        try:
+            self.root.attributes("-topmost", False)
+        except tk.TclError:
+            pass
         result = launch_spotify()
         self._break_spotify_native = result == "desktop"
         if self._break_status_lbl is None:
@@ -1402,7 +1408,7 @@ class StudyOverlay:
             )
         elif result == "web":
             self._break_status_lbl.config(
-                text="Spotify opened in your browser. Web Player may need to be paused manually at rest end.",
+                text="Spotify Web Player opened. Your browser must be on Allowed apps; pause it manually at rest end.",
                 fg=AMBER,
             )
         else:
@@ -1410,15 +1416,11 @@ class StudyOverlay:
                 text="Spotify could not be opened. Check its installation or your default browser.",
                 fg=DANGER,
             )
+            self._ensure_fullscreen(take_focus=True)
             return
 
-        # Let the player receive mouse/keyboard input. The shield stays alive
-        # behind it; app/site guards remain active, and focus is restored at rest end.
-        try:
-            self.root.attributes("-topmost", False)
-            self.root.lift()
-        except tk.TclError:
-            pass
+        # The shield remains active behind Spotify; app/site guards remain active.
+        # Focus is restored by _end_protected_break when the rest timer expires.
 
     def _end_protected_break(self) -> None:
         if not self._break_active or self._finished:
