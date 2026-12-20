@@ -75,15 +75,20 @@ def spotify_pause_powershell_command() -> str:
         "-and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
         "$mgrOp = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync(); "
         "$mgr = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($mgrOp)).GetAwaiter().GetResult(); "
+        "$matched = $false; "
         "if ($mgr) { foreach ($s in $mgr.GetSessions()) { "
         "$app = [string]$s.SourceAppUserModelId; "
         "if ($app -match '(?i)spotify') { "
+        "$matched = $true; "
         "$info = $s.GetPlaybackInfo(); "
         "if ($info -and $info.PlaybackStatus.ToString() -eq 'Playing') { "
         "$pauseOp = $s.TryPauseAsync(); "
         "$paused = $asTask.MakeGenericMethod([bool]).Invoke($null, @($pauseOp)).GetAwaiter().GetResult(); "
         "if ($paused) { Write-Output 'PAUSED_SPOTIFY'; } "
-        "} } } }"
+        "else { Write-Output 'SPOTIFY_PAUSE_FAILED'; } "
+        "} else { Write-Output 'SPOTIFY_ALREADY_STOPPED'; } "
+        "} } }; "
+        "if (-not $matched) { Write-Output 'SPOTIFY_SESSION_NOT_FOUND'; }"
     )
 
 
@@ -102,7 +107,15 @@ def pause_spotify_media(timeout: float = 6.0) -> bool:
             timeout=max(1.0, float(timeout)),
             **hidden_subprocess_kwargs(),
         )
-        return "PAUSED_SPOTIFY" in (result.stdout or "")
+        output = result.stdout or ""
+        return any(
+            marker in output
+            for marker in (
+                "PAUSED_SPOTIFY",
+                "SPOTIFY_ALREADY_STOPPED",
+                "SPOTIFY_SESSION_NOT_FOUND",
+            )
+        )
     except Exception:
         return False
 
