@@ -1,6 +1,6 @@
 import unittest
 
-from studylock.pro_ui import _domain, _lines
+from studylock.pro_ui import _domain, _lines, _profile_requires_phone_scan
 
 
 class DesktopUiHelperTests(unittest.TestCase):
@@ -15,6 +15,11 @@ class DesktopUiHelperTests(unittest.TestCase):
             _lines("alpha.exe\n\n# ignore\nbeta.exe\nalpha.exe\n"),
             ["alpha.exe", "beta.exe"],
         )
+
+    def test_only_exam_crunch_requires_phone_pairing(self) -> None:
+        self.assertFalse(_profile_requires_phone_scan("gentle"))
+        self.assertFalse(_profile_requires_phone_scan("deep"))
+        self.assertTrue(_profile_requires_phone_scan("crunch"))
 
 
 if __name__ == "__main__":
