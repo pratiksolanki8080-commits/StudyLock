@@ -73,7 +73,7 @@ A browser tab cannot take control of the phone operating system. On Android, app
 
 - Countdown sessions, Flowtime and a short warmup.
 - Gentle Flow, Deep Lock and Exam Crunch starting profiles.
-- Windows process monitoring, app allowlists and blocked app names.
+- Windows process monitoring, app allowlists and blocked app names, with an EXE file picker in the UI.
 - Website blocklists, strict allowlist mode, keyword filters and Safe Search host rules.
 - Optional CleanBrowsing Family DNS and local proxy filtering.
 - QR phone timer sync, pause-on-breach and optional legacy ADB bridge.
