@@ -5,17 +5,19 @@ import json
 import os
 import sys
 import tkinter as tk
+import webbrowser
 from io import BytesIO
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
-from PIL import Image
+import pystray
+from PIL import Image, ImageDraw
 
 from studylock.adult_blocklist import ADULT_DOMAINS
 from studylock.network import DEFAULT_VPN_PROCESSES, SAFESEARCH_HOST_LINES
 from studylock.overlay import hash_pw
-from studylock.session import load_stats
+from studylock.session import load_review_queue, load_stats, record_review_result
 from studylock.sounds import AUDIO_PRESETS
 
 APP_BG = "#0A100D"
@@ -96,9 +98,17 @@ class StudyLockDesktopApp:
         ctk.set_default_color_theme("green")
         self.root = ctk.CTk()
         self.root.title("StudyLock")
-        self.root.geometry("1180x790")
-        self.root.minsize(980, 680)
+        self.root.geometry("1440x900")
+        self.root.minsize(1100, 720)
         self.root.configure(fg_color=APP_BG)
+        # Open as a proper desktop workspace instead of a fixed half-size window.
+        try:
+            self.root.state("zoomed")
+        except tk.TclError:
+            try:
+                self.root.attributes("-zoomed", True)
+            except tk.TclError:
+                pass
         try:
             icon_path = _resource_path("assets", "StudyLock.ico")
             if icon_path.exists():
@@ -114,12 +124,15 @@ class StudyLockDesktopApp:
         self._boxes: dict[str, ctk.CTkTextbox] = {}
         self._nav_buttons: dict[str, ctk.CTkButton] = {}
         self._pages: dict[str, ctk.CTkScrollableFrame] = {}
+        self._tray_icon: pystray.Icon | None = None
+        self._tray_unavailable = False
 
         self._build_sidebar()
         self._build_workspace()
         self._build_pages()
         self.show_page("Home")
         self.root.protocol("WM_DELETE_WINDOW", self._close)
+        self.root.after(250, self._start_tray_icon)
 
     def _var(self, key: str, default):
         if key not in self._vars:
@@ -156,6 +169,7 @@ class StudyLockDesktopApp:
         for name, glyph, subtitle in [
             ("Home", "◈", "Overview"),
             ("Focus", "◷", "Session setup"),
+            ("Review plan", "✦", "Spaced recall"),
             ("Websites & apps", "⌘", "Distraction rules"),
             ("Phone companion", "▣", "Android + QR"),
             ("Statistics", "▥", "Your progress"),
@@ -175,6 +189,7 @@ class StudyLockDesktopApp:
         ctk.CTkFrame(footer, height=1, fg_color=BORDER).pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(footer, text="LOCAL-FIRST BY DESIGN", text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
         ctk.CTkLabel(footer, text="Your sessions stay on this PC.", text_color="#748278", font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
+        ctk.CTkLabel(footer, text="Close window  →  System tray", text_color=SAGE, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 0))
 
     def _build_workspace(self) -> None:
         self.workspace = ctk.CTkFrame(self.root, fg_color=APP_BG, corner_radius=0)
