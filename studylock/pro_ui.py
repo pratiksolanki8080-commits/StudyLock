@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import json
 import os
 import sys
@@ -24,6 +25,7 @@ from studylock.daily_plan import (
     get_daily_plan,
     get_weekly_schedule,
     mark_daily_checkin_skipped,
+    pending_review_days,
     record_daily_session,
     reminder_due,
     save_daily_goals,
@@ -789,9 +791,15 @@ class StudyLockDesktopApp:
         checkbox.configure(command=lambda gid=goal_id, v=var, w=checkbox: self._toggle_daily_goal(gid, v, w))
         self._daily_task_widgets[goal_id] = (var, checkbox)
 
-    def _toggle_daily_goal(self, goal_id: str, value: tk.BooleanVar, widget) -> None:
+    def _toggle_daily_goal(
+        self,
+        goal_id: str,
+        value: tk.BooleanVar,
+        widget,
+        day: dt.date | None = None,
+    ) -> None:
         completed = bool(value.get())
-        saved = set_goal_completed(goal_id, completed)
+        saved = set_goal_completed(goal_id, completed, day=day)
         if saved is not None and widget is not None:
             widget.configure(
                 text_color=SAGE if completed else TEXT,
@@ -921,11 +929,17 @@ class StudyLockDesktopApp:
             messagebox.showerror("StudyLock · Weekly schedule", str(exc), parent=self.root)
 
     def _handle_daily_prompts(self) -> None:
-        plan = get_daily_plan()
-        if not plan.get("checkin_at") and not plan.get("checkin_skipped"):
-            self._open_daily_checkin()
-        elif reminder_due() == "end" and not plan.get("reviewed_at"):
-            self._open_day_review()
+        # If the app was closed at yesterday's wrap-up time, finish that review
+        # before opening a new day's check-in.
+        pending = pending_review_days()
+        if pending:
+            self._open_day_review(day=pending[0])
+        else:
+            plan = get_daily_plan()
+            if not plan.get("checkin_at") and not plan.get("checkin_skipped"):
+                self._open_daily_checkin()
+            elif reminder_due() == "end" and not plan.get("reviewed_at"):
+                self._open_day_review()
         self._refresh_daily_dashboard()
         self._refresh_daily_plan_page()
 
@@ -1052,10 +1066,15 @@ class StudyLockDesktopApp:
         win.lift()
         win.focus_force()
 
-    def _open_day_review(self, manual: bool = False) -> None:
+    def _open_day_review(
+        self,
+        manual: bool = False,
+        day: dt.date | None = None,
+    ) -> None:
         if self._daily_modal_open:
             return
-        plan = get_daily_plan()
+        review_day = day or dt.date.today()
+        plan = get_daily_plan(review_day)
         if plan.get("reviewed_at") and not manual:
             return
         self._daily_modal_open = True
@@ -1097,7 +1116,7 @@ class StudyLockDesktopApp:
                 command=lambda gid=goal_id, v=var, w=None: self._toggle_daily_goal(gid, v, w),
             )
             row.pack(anchor="w", padx=14, pady=7)
-            row.configure(command=lambda gid=goal_id, v=var, w=row: self._toggle_daily_goal(gid, v, w))
+            row.configure(command=lambda gid=goal_id, v=var, w=row, d=review_day: self._toggle_daily_goal(gid, v, w, d))
 
         partner = str(plan.get("accountability_partner") or "").strip()
         if partner:
@@ -1133,12 +1152,15 @@ class StudyLockDesktopApp:
                 save_day_review(
                     reflection=reflection_box.get("1.0", "end"),
                     tomorrow_first_step=next_entry.get(),
+                    day=review_day,
                 )
                 self._daily_modal_open = False
                 win.grab_release()
                 win.destroy()
                 self._refresh_daily_dashboard()
                 self._refresh_daily_plan_page()
+                if review_day < dt.date.today():
+                    self.root.after(350, self._handle_daily_prompts)
             except Exception as exc:
                 messagebox.showerror("StudyLock · Daily review", str(exc), parent=win)
 
