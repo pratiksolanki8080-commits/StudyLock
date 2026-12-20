@@ -257,15 +257,35 @@ def restore_dns_to_normal() -> None:
         # A corrupt or incomplete snapshot must not reset adapters to DHCP.
         return
 
+    restore_ok = True
+
+    def restore_command(args: list[str]) -> None:
+        nonlocal restore_ok
+        try:
+            code, _ = _run(args)
+            if code != 0:
+                restore_ok = False
+        except Exception:
+            restore_ok = False
+
     for name in names:
         prev = adapters[name]
         servers = prev.get("servers") or []
         if prev.get("mode") == "static" and servers:
-            _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", servers[0], "primary"])
+            restore_command(
+                ["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", servers[0], "primary"]
+            )
             for idx, ip in enumerate(servers[1:], start=2):
-                _run(["netsh", "interface", "ip", "add", "dns", f"name={name}", ip, f"index={idx}"])
+                restore_command(
+                    ["netsh", "interface", "ip", "add", "dns", f"name={name}", ip, f"index={idx}"]
+                )
         else:
-            _run(["netsh", "interface", "ip", "set", "dns", f"name={name}", "dhcp"])
+            restore_command(["netsh", "interface", "ip", "set", "dns", f"name={name}", "dhcp"])
+
+    if not restore_ok:
+        # Keep the original snapshot so a later cleanup/manual recovery can retry.
+        return
+
     _run(["ipconfig", "/flushdns"])
     try:
         DNS_BACKUP.unlink()
