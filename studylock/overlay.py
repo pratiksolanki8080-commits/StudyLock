@@ -1244,7 +1244,7 @@ class StudyOverlay:
         return max(0.0, time.time() - self.start_unix - self._paused_break_seconds)
 
     def _ensure_fullscreen(self, take_focus: bool = False) -> None:
-        if self._finished or self._in_pill_mode:
+        if getattr(self, "_finished", False) or getattr(self, "_in_pill_mode", False):
             return
         try:
             self.root.deiconify()
