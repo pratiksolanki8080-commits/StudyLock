@@ -11,20 +11,20 @@ from studylock.sounds import pause_media, play_loop, play_once, stop_sounds
 SPOTIFY_FOCUS = "".join(["https://", "open.", "spotify", ".com/genre/0JQ5DJlgRkc0ujFHUshtpT"])
 SPOTIFY_URI = "spotify:search:lofi%20focus"
 
-BG = "#0E1014"
-CARD = "#161920"
-INPUT = "#1E222B"
-FG = "#EAE6DF"
-MUTED = "#9AA0A6"
-SAGE = "#81B29A"
-AMBER = "#D4A373"
+BG = "#0A100D"
+CARD = "#121D17"
+INPUT = "#0D1712"
+FG = "#F2F0E9"
+MUTED = "#A1ADA3"
+SAGE = "#A7C5A5"
+AMBER = "#E0B05C"
 
 
 def open_game_launcher(break_minutes: int = 8) -> None:
     root = tk.Tk()
     root.title("StudyLock - Rest & Reward")
     root.configure(bg=BG)
-    root.geometry("680x580")
+    root.geometry("860x700")\n    root.minsize(760, 620)
     root.attributes("-topmost", True)
 
     end_at = time.time() + max(1, break_minutes) * 60
