@@ -1320,22 +1320,22 @@ class StudyOverlay:
         self.phone_alert_lbl.config(text=alert_txt)
 
         if self.phone_btn is not None:
-            if connected:
-                self.phone_btn.config(text="📱 Phone Locked ✓", fg=SAGE)
-            elif breached:
+            if breached:
                 self.phone_btn.config(text=f"📱 Phone Alert ({bcount})", fg=DANGER)
+            elif connected:
+                self.phone_btn.config(text="📱 Phone Locked ✓", fg=SAGE)
             else:
                 self.phone_btn.config(text="📱 Phone: Scan QR", fg=AMBER)
 
         if self._phone_qr_status_lbl is not None:
             try:
                 if self._phone_qr_status_lbl.winfo_exists():
-                    if connected:
-                        self._phone_qr_status_lbl.config(text="✓ Phone paired & locked!", fg=SAGE)
-                    elif breached:
+                    if breached:
                         self._phone_qr_status_lbl.config(
                             text=f"⚠ {st['breach_reason']} — return phone to StudyLock", fg=DANGER
                         )
+                    elif connected:
+                        self._phone_qr_status_lbl.config(text="✓ Phone paired & locked!", fg=SAGE)
                     else:
                         self._phone_qr_status_lbl.config(text="Waiting for phone scan on same Wi-Fi...", fg=AMBER)
             except Exception:
@@ -1344,10 +1344,10 @@ class StudyOverlay:
         if self._pill_phone_lbl is not None:
             try:
                 if self._pill_phone_lbl.winfo_exists():
-                    if connected:
-                        self._pill_phone_lbl.config(text="📱✓", fg=SAGE)
-                    elif breached:
+                    if breached:
                         self._pill_phone_lbl.config(text="📱!", fg=DANGER)
+                    elif connected:
+                        self._pill_phone_lbl.config(text="📱✓", fg=SAGE)
                     else:
                         self._pill_phone_lbl.config(text="📱", fg=AMBER)
             except Exception:
