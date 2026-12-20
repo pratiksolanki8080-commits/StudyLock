@@ -140,6 +140,7 @@ class StudyLockDesktopApp:
             ("Focus", "◷", "Session setup"),
             ("Websites & apps", "⌘", "Distraction rules"),
             ("Phone companion", "▣", "Android + QR"),
+            ("Statistics", "▥", "Your progress"),
             ("Protection", "⛨", "Advanced controls"),
         ]:
             button = ctk.CTkButton(
@@ -251,7 +252,10 @@ class StudyLockDesktopApp:
             tile = ctk.CTkFrame(row, fg_color=SURFACE, corner_radius=14, border_width=1, border_color=BORDER)
             tile.pack(side="left", expand=True, fill="x", padx=(0, 8))
             ctk.CTkLabel(tile, text=title, text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=14, pady=(13, 3))
-            ctk.CTkLabel(tile, text=value, text_color=TEXT, font=("Segoe UI", 19, "bold")).pack(anchor="w", padx=14)
+            value_label = ctk.CTkLabel(tile, text=value, text_color=TEXT, font=("Segoe UI", 19, "bold"))
+            value_label.pack(anchor="w", padx=14)
+            if title == "DEFAULT MODE":
+                self.profile_metric = value_label
             ctk.CTkLabel(tile, text=subtitle, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(2, 13))
 
         focus = self._card(home, "Start a focus session", "Choose a duration and describe what finishing this block means.")
@@ -359,8 +363,42 @@ class StudyLockDesktopApp:
         self._entry(c, "emergency_password", "EMERGENCY PASSWORD", "", "Enter a password for emergency unlock")
         ctk.CTkLabel(c, text="Protection is designed to add friction for self-control. It is not a secure Windows kiosk and administrators can still bypass some layers.", text_color=GOLD, font=("Segoe UI", 9), wraplength=800, justify="left").pack(anchor="w", pady=(12, 0))
 
+        stats_page = self._new_page("Statistics")
+        stats_data = load_stats()
+        summary = self._card(stats_page, "Your focus, measured", "Progress is saved locally on this PC. An early exit is recorded as data, not as a reset.")
+        stat_row = ctk.CTkFrame(summary, fg_color="transparent")
+        stat_row.pack(fill="x", pady=(8, 0))
+        stat_values = [
+            ("THIS WEEK", f"{int(stats_data.get('weekly_minutes', 0)):,} min", "Protected time"),
+            ("BLOCKS HELD", str(int(stats_data.get("sessions_held", 0))), "Completed sessions"),
+            ("EARLY EXITS", str(len(stats_data.get("relapse_log") or [])), "Recent entries"),
+        ]
+        for heading, number, caption in stat_values:
+            tile = ctk.CTkFrame(stat_row, fg_color=INPUT, corner_radius=12)
+            tile.pack(side="left", expand=True, fill="x", padx=(0, 8))
+            ctk.CTkLabel(tile, text=heading, text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=12, pady=(11, 3))
+            ctk.CTkLabel(tile, text=number, text_color=TEXT, font=("Segoe UI", 19, "bold")).pack(anchor="w", padx=12)
+            ctk.CTkLabel(tile, text=caption, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=12, pady=(2, 11))
+
+        history = self._card(stats_page, "Recent early exits", "These entries help you spot when focus becomes difficult. The app keeps the latest 30.")
+        relapse_log = list(stats_data.get("relapse_log") or [])
+        if not relapse_log:
+            ctk.CTkLabel(history, text="No early exits recorded. Keep the next goal small and specific.", text_color=MUTED, font=("Segoe UI", 10)).pack(anchor="w", pady=(8, 0))
+        else:
+            for item in reversed(relapse_log[-8:]):
+                line = ctk.CTkFrame(history, fg_color=INPUT, corner_radius=10)
+                line.pack(fill="x", pady=4)
+                top = ctk.CTkFrame(line, fg_color="transparent")
+                top.pack(fill="x", padx=11, pady=(8, 2))
+                ctk.CTkLabel(top, text=str(item.get("at") or "Earlier session"), text_color=TEXT, font=("Segoe UI", 10, "bold")).pack(side="left")
+                ctk.CTkLabel(top, text=f"{int(item.get('minutes', 0))} min", text_color=GOLD, font=("Segoe UI", 10, "bold")).pack(side="right")
+                reason = str(item.get("reason") or "Unspecified")
+                ctk.CTkLabel(line, text=reason, text_color=MUTED, font=("Segoe UI", 9), wraplength=760, justify="left").pack(anchor="w", padx=11, pady=(0, 8))
+
     def _set_profile(self, key: str) -> None:
         self.profile_var.set(key)
+        if hasattr(self, "profile_metric"):
+            self.profile_metric.configure(text={"gentle": "Gentle Flow", "deep": "Deep Lock", "crunch": "Exam Crunch"}.get(key, key))
         for name, button in self.profile_buttons.items():
             button.configure(fg_color=SAGE_DARK if name == key else INPUT)
         if key == "gentle":
@@ -391,6 +429,7 @@ class StudyLockDesktopApp:
             "Focus": "Shape your session.",
             "Websites & apps": "Choose what stays out.",
             "Phone companion": "Keep your phone accountable.",
+            "Statistics": "See the work add up.",
             "Protection": "Tune your guardrails.",
         }.get(name, name))
         self.page_subtitle.configure(text={
@@ -398,6 +437,7 @@ class StudyLockDesktopApp:
             "Focus": "Small goals. Clear finish lines. A deliberate recovery break.",
             "Websites & apps": "Build a study allowlist and remove the usual rabbit holes.",
             "Phone companion": "QR sync for every phone. Native monitoring on Android.",
+            "Statistics": "Weekly focus time and a small, honest history of interrupted sessions.",
             "Protection": "Network and application controls are optional and best-effort.",
         }.get(name, ""))
         self._pages[name].tkraise()
