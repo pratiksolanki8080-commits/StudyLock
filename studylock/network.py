@@ -643,6 +643,8 @@ class AllowlistProxy:
             "spotifycdn.com",
             "spotifycdn.net",
             "spotifycdn.co",
+            "pscdn.co",
+            "spotify.link",
         }
         self.blocked_domains = {
             d.lower().strip().removeprefix("http://").removeprefix("https://").split("/")[0]
