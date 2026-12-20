@@ -897,7 +897,7 @@ def main() -> None:
         ok, msg = apply_hosts_block(blocked, extra_hosts)
         if not ok and not messagebox.askyesno(
             "StudyLock protection",
-            f"{msg}\\n\\nContinue with the desktop focus session anyway?",
+            f"{msg}\n\nContinue with the desktop focus session anyway?",
         ):
             return
 
@@ -906,7 +906,7 @@ def main() -> None:
         if not dns_ok:
             messagebox.showwarning(
                 "StudyLock network protection",
-                f"{dns_message}\\n\\nThe focus timer can still run, but Family DNS was not applied.",
+                f"{dns_message}\n\nThe focus timer can still run, but Family DNS was not applied.",
             )
 
     save_session(session)
