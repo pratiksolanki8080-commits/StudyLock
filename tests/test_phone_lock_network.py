@@ -87,6 +87,28 @@ class PhoneLockStateTests(unittest.TestCase):
             clear_breach=False,
         )
 
+    def test_native_android_settings_are_available_to_the_companion(self) -> None:
+        config = {
+            "enabled": True,
+            "pickup_alarm": True,
+            "app_switch_alarm": True,
+            "voice_alarm": True,
+            "vibration_alarm": True,
+            "repeat_seconds": 5,
+            "phrase_one": "he is cheating.",
+            "phrase_two": "he is cheating with his future.",
+        }
+        with patch("studylock.phone_lock.get_lan_ip", return_value="127.0.0.1"):
+            server = PhoneLockServer(
+                block_name="Test session",
+                mode="countdown",
+                start_unix=100.0,
+                end_unix=200.0,
+                android_companion=config,
+            )
+        self.assertEqual(server.snapshot_payload()["android_companion"], config)
+
+
 class NetworkRestoreTests(unittest.TestCase):
     def test_missing_proxy_snapshot_does_not_change_user_proxy(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
