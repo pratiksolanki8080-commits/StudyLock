@@ -281,6 +281,7 @@ def record_daily_session(
         "minutes": max(0, int(minutes)),
         "held": bool(held),
         "phone_breaches": max(0, int(phone_breaches)),
+        "started_at": (end - dt.timedelta(minutes=max(0, int(minutes)))).isoformat(timespec="seconds"),
         "ended_at": end.isoformat(timespec="seconds"),
     }
     data = _read_data()
