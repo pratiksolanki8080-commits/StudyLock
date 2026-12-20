@@ -116,18 +116,16 @@ class StudyLockDesktopApp:
         ctk.set_default_color_theme("green")
         self.root = ctk.CTk()
         self.root.title("StudyLock")
-        self.root.geometry("1440x900")
-        # Keep the maximised dashboard usable on common laptop displays.
-        self.root.minsize(900, 620)
+        self.root.geometry("1200x780")
+        # Keep a sensible normal-size fallback, then maximize after Windows has
+        # created/mapped the native window (calling state("zoomed") too early can
+        # be ignored by Tk on some Windows setups).
+        self.root.minsize(760, 560)
         self.root.configure(fg_color=APP_BG)
-        # Open as a proper desktop workspace instead of a fixed half-size window.
         try:
             self.root.state("zoomed")
         except tk.TclError:
-            try:
-                self.root.attributes("-zoomed", True)
-            except tk.TclError:
-                pass
+            pass
         try:
             icon_path = _resource_path("assets", "StudyLock.ico")
             if icon_path.exists():
@@ -156,6 +154,9 @@ class StudyLockDesktopApp:
         self._build_pages()
         self.show_page("Home")
         self.root.protocol("WM_DELETE_WINDOW", self._close)
+        self.root.after(0, self._maximize_dashboard)
+        self.root.after(180, self._maximize_dashboard)
+        self.root.after(800, self._maximize_dashboard)
         self.root.after(250, self._start_tray_icon)
         self.root.after(700, self._handle_daily_prompts)
         self.root.after(60_000, self._poll_daily_schedule)
@@ -367,6 +368,23 @@ class StudyLockDesktopApp:
 
         self._build_daily_home_card(home)
 
+        break_link = self._card(
+            home,
+            "Breaks & recovery",
+            "Protected short rests are configured in the Focus section. The default rhythm is 30 minutes of focus followed by a 5-minute locked rest.",
+        )
+        ctk.CTkButton(
+            break_link,
+            text="OPEN BREAKS & RECOVERY SETTINGS  →",
+            height=38,
+            corner_radius=9,
+            fg_color=SAGE_DARK,
+            hover_color="#2A4934",
+            text_color=TEXT,
+            font=("Segoe UI", 10, "bold"),
+            command=lambda: self.show_page("Focus"),
+        ).pack(anchor="w", pady=(4, 0))
+
         focus = self._card(
             home,
             "Set your timer",
@@ -425,7 +443,7 @@ class StudyLockDesktopApp:
             font=("Segoe UI", 9),
         ).pack(anchor="center", pady=(8, 0))
 
-        options = self._card(home, "Session rhythm", "A simple warm-up, recall and recovery flow.")
+        options = self._card(home, "Audio & study cues", "Choose a focus sound and write down your next action.")
         audio_values = [label for _, label, _ in AUDIO_PRESETS]
         audio_key_to_label = {key: label for key, label, _ in AUDIO_PRESETS}
         audio_label_to_key = {label: key for key, label, _ in AUDIO_PRESETS}
@@ -435,26 +453,45 @@ class StudyLockDesktopApp:
         self.audio_menu.pack(anchor="w")
         self.audio_menu.set(audio_default)
         self.audio_preset = audio_label_to_key.get(audio_default, "none")
-        self._switch(options, "enable_recall", "2-minute active-recall checkpoint before unlock", True)
-        self._switch(options, "schedule_short_breaks", "Take protected short breaks during long sessions", True,
-                     "The lock stays active. Only rest activities are available; games and social feeds stay blocked.")
-        self._entry(options, "break_interval_minutes", "FOCUS MINUTES BETWEEN SHORT BREAKS", "30")
-        self._entry(options, "break_duration_minutes", "SHORT BREAK LENGTH (MINUTES)", "5")
-        self._switch(options, "ultimate", "Take a protected final rest before unlocking", True,
-                     "The lock stays active until this rest finishes. No reward games or free-use break.")
-        self._entry(options, "break_minutes", "FINAL PROTECTED REST (MINUTES)", "8")
         self._entry(options, "if_then", "WHEN I FEEL THE URGE TO QUIT", "Park the thought, breathe slowly, and do the next tiny step.")
         self._entry(options, "stake_note", "WHY THIS BLOCK MATTERS (OPTIONAL)", "")
-        self._switch(options, "pause_music", "Pause currently playing media when a block starts", True)
 
         focus_page = self._new_page("Focus")
-        timing = self._card(focus_page, "Session behaviour", "Keep the session simple. Your goal, timer and optional sound are set from Home.")
-        self._switch(timing, "enable_recall", "Ask for a 2-minute recall summary before completion", True,
+        timing = self._card(
+            focus_page,
+            "Breaks & recovery",
+            "These settings control the automatic rest screen. The focus timer pauses during each rest; the app and website restrictions remain active.",
+        )
+        self._switch(
+            timing,
+            "schedule_short_breaks",
+            "Enable automatic protected short rests",
+            True,
+            "For example: 30 focused minutes → 5 minutes of protected rest → another 30 focused minutes.",
+        )
+        self._entry(timing, "break_interval_minutes", "FOCUS MINUTES BETWEEN SHORT RESTS", "30")
+        self._entry(timing, "break_duration_minutes", "SHORT PROTECTED REST (MINUTES)", "5")
+        self._switch(
+            timing,
+            "ultimate",
+            "Take a protected final rest before unlocking",
+            True,
+            "The session stays locked until this final rest finishes.",
+        )
+        self._entry(timing, "break_minutes", "FINAL PROTECTED REST (MINUTES)", "8")
+
+        recovery = self._card(focus_page, "Session behaviour", "Small supports that help you return to the task.")
+        self._switch(recovery, "enable_recall", "Ask for a 2-minute recall summary before completion", True,
                      "Write what you remember before checking your notes.")
-        self._switch(timing, "ultimate", "Take a protected final rest before unlocking", True,
-                     "The focus lock stays on during the rest. No games or free-use break.")
-        self._switch(timing, "pause_music", "Pause currently playing media when the focus block begins", True)
-        ctk.CTkLabel(timing, text="Use Home to set how many focus minutes happen between short protected breaks and how long each rest lasts. Website/app protection remains active during every break.", text_color=MUTED, font=("Segoe UI", 10), wraplength=780, justify="left").pack(anchor="w", pady=(10, 0))
+        self._switch(recovery, "pause_music", "Pause currently playing media when the focus block begins", True)
+        ctk.CTkLabel(
+            recovery,
+            text="During a short rest, the focus timer pauses and the rest timer is shown in the full-screen shield. The next focus interval starts only after you return to focus.",
+            text_color=MUTED,
+            font=("Segoe UI", 10),
+            wraplength=780,
+            justify="left",
+        ).pack(anchor="w", pady=(10, 0))
 
         rules = self._new_page("Websites & apps")
         c = self._card(rules, "Website rules", "One domain per line. Use an allowlist for study sites and a denylist for distractions.")
@@ -1436,7 +1473,7 @@ class StudyLockDesktopApp:
         self.page_subtitle.configure(text={
             "Home": "Make the next block count.",
             "Daily plan": "Set realistic priorities, check them off, and review the day.",
-            "Focus": "Small goals. Clear finish lines. A deliberate recovery break.",
+            "Focus": "Set protected breaks, final rest and session behaviour.",
             "Review plan": "Short retrieval checks, spaced over time, instead of rereading everything.",
             "Websites & apps": "Build a study allowlist and remove the usual rabbit holes.",
             "Phone companion": "QR sync for every phone. Native monitoring on Android.",
@@ -1614,12 +1651,25 @@ class StudyLockDesktopApp:
         except tk.TclError:
             pass
 
+    def _maximize_dashboard(self) -> None:
+        try:
+            if self.root.state() == "iconic":
+                return
+            self.root.state("zoomed")
+            self.root.lift()
+        except tk.TclError:
+            try:
+                self.root.attributes("-zoomed", True)
+            except tk.TclError:
+                pass
+
     def _restore_from_tray(self) -> None:
         try:
             self.root.deiconify()
-            self.root.state("zoomed")
             self.root.lift()
             self.root.focus_force()
+            self.root.after(80, self._maximize_dashboard)
+            self.root.after(250, self._maximize_dashboard)
         except tk.TclError:
             pass
 
