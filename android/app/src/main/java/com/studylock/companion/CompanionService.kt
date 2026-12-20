@@ -207,6 +207,13 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                         handler.post { stopAlarm() }
                     }
 
+                    // A blank/off-screen app state while the display is awake commonly means
+                    // the user moved to Home, Settings or another OS surface. Do not alarm
+                    // merely because the phone's screen was intentionally turned off.
+                    if (!visible && !screenOff && enabled("app_switch_alarm", true)) {
+                        handler.post { triggerAlarm() }
+                    }
+
                     postJson("/api/heartbeat", JSONObject().put("visible", visible))
                 } catch (error: Exception) {
                     Log.w(TAG, "Companion sync failed", error)
@@ -302,8 +309,8 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                 2 -> 0.68f
                 else -> 0.88f
             }
-            val phraseOne = currentConfig.optString("phrase_one", "he is cheating.").ifBlank { "He is cheating." }
-            val phraseTwo = currentConfig.optString("phrase_two", "he is cheating with his future.").ifBlank { "He is cheating with his future." }
+            val phraseOne = currentConfig.optString("phrase_one", "he is cheating.").ifBlank { "he is cheating." }
+            val phraseTwo = currentConfig.optString("phrase_two", "he is cheating with his future.").ifBlank { "he is cheating with his future." }
             if (enabled("voice_alarm", true) && ttsReady) {
                 val phrase = if (alarmStep % 2 == 0) phraseOne else phraseTwo
                 val args = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
