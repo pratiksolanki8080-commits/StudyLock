@@ -98,24 +98,40 @@ def _interface_names() -> list[str]:
 
 
 def _capture_adapter_dns(name: str) -> dict:
-    """Inspect whether an adapter uses DHCP or custom static DNS servers."""
+    """Return DNS settings only when netsh clearly identifies the adapter's mode."""
     code, out = _run(["netsh", "interface", "ip", "show", "dns", f"name={name}"])
     if code != 0 or not out:
-        return {"mode": "dhcp", "servers": []}
+        return {"mode": "unknown", "servers": []}
+
     lower = out.lower()
     if "statically configured dns servers" in lower:
-        ips = [ip for ip in _IPV4_RE.findall(out) if ip not in FAMILY_DNS]
+        ips = list(dict.fromkeys(_IPV4_RE.findall(out)))
         if ips:
-            return {"mode": "static", "servers": list(dict.fromkeys(ips))}
-    return {"mode": "dhcp", "servers": []}
+            return {"mode": "static", "servers": ips}
+        return {"mode": "unknown", "servers": []}
+
+    if "configured through dhcp" in lower or "dhcp is enabled" in lower:
+        return {"mode": "dhcp", "servers": []}
+
+    return {"mode": "unknown", "servers": []}
 
 
-def snapshot_proxy() -> None:
-    """Save current user proxy settings before we change them (never overwrite active backup)."""
+def snapshot_proxy() -> bool:
+    """Save the current proxy settings, refusing to invent defaults after a registry error."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+
     if PROXY_BACKUP.exists():
-        return
-    data = {"ProxyEnable": 0, "ProxyServer": "", "ProxyOverride": ""}
+        try:
+            data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
+            return (
+                isinstance(data, dict)
+                and int(data.get("ProxyEnable", -1)) in (0, 1)
+                and isinstance(data.get("ProxyServer"), str)
+                and isinstance(data.get("ProxyOverride"), str)
+            )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return False
+
     try:
         import winreg
 
@@ -126,21 +142,40 @@ def snapshot_proxy() -> None:
             winreg.KEY_READ,
         )
         try:
-            data["ProxyEnable"] = int(winreg.QueryValueEx(key, "ProxyEnable")[0])
-        except Exception:
-            pass
-        try:
-            data["ProxyServer"] = str(winreg.QueryValueEx(key, "ProxyServer")[0])
-        except Exception:
-            pass
-        try:
-            data["ProxyOverride"] = str(winreg.QueryValueEx(key, "ProxyOverride")[0])
-        except Exception:
-            pass
-        winreg.CloseKey(key)
+            def read_value(name: str, default):
+                try:
+                    return winreg.QueryValueEx(key, name)[0]
+                except FileNotFoundError:
+                    return default
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) == 2 or getattr(exc, "errno", None) == 2:
+                        return default
+                    raise
+
+            enabled = int(read_value("ProxyEnable", 0))
+            server = str(read_value("ProxyServer", ""))
+            override = str(read_value("ProxyOverride", ""))
+        finally:
+            winreg.CloseKey(key)
+
+        if enabled not in (0, 1):
+            return False
+
+        PROXY_BACKUP.write_text(
+            json.dumps(
+                {
+                    "ProxyEnable": enabled,
+                    "ProxyServer": server,
+                    "ProxyOverride": override,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return True
     except Exception:
-        pass
-    PROXY_BACKUP.write_text(json.dumps(data), encoding="utf-8")
+        # Without a successful registry read, do not change the user's proxy.
+        return False
 
 
 def restore_proxy_from_snapshot() -> None:
@@ -206,31 +241,69 @@ def is_proxy_intact(host: str = "127.0.0.1", port: int = PROXY_PORT) -> bool:
 
 
 def apply_family_dns() -> tuple[bool, str]:
-    """Snapshot each adapter's pre-session DNS (DHCP or static), then apply Family DNS."""
+    """Apply Family DNS only to adapters with a reliable, restorable pre-session snapshot."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    names = _interface_names()
-    if not DNS_BACKUP.exists():
-        adapters = {name: _capture_adapter_dns(name) for name in names}
-        DNS_BACKUP.write_text(
-            json.dumps(
-                {
-                    "mode": "per_adapter_restore",
-                    "interfaces": names,
-                    "adapters": adapters,
-                    "family_dns": list(FAMILY_DNS),
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
+
+    if DNS_BACKUP.exists():
+        try:
+            snapshot = json.loads(DNS_BACKUP.read_text(encoding="utf-8"))
+            if not isinstance(snapshot, dict) or snapshot.get("version") != 2:
+                return False, "Existing DNS backup is legacy or invalid; refusing to overwrite unknown settings."
+            names = snapshot.get("interfaces")
+            adapters = snapshot.get("adapters")
+            if not isinstance(names, list) or not isinstance(adapters, dict):
+                return False, "Existing DNS backup is incomplete; refusing to change network settings."
+            names = [str(name) for name in names if str(name).strip()]
+            for name in names:
+                entry = adapters.get(name)
+                if not isinstance(entry, dict):
+                    return False, "Existing DNS backup is incomplete; refusing to change network settings."
+                if entry.get("mode") not in ("dhcp", "static"):
+                    return False, "Original DNS mode is unknown for at least one adapter."
+                if entry.get("mode") == "static" and not entry.get("servers"):
+                    return False, "Original static DNS servers are missing from the backup."
+        except (OSError, TypeError, json.JSONDecodeError):
+            return False, "Could not read the existing DNS backup; refusing to change network settings."
+    else:
+        names = _interface_names()
+        captured = {name: _capture_adapter_dns(name) for name in names}
+        adapters = {
+            name: state
+            for name, state in captured.items()
+            if state.get("mode") in ("dhcp", "static")
+            and (state.get("mode") != "static" or bool(state.get("servers")))
+        }
+        names = list(adapters)
+        if not names:
+            return False, "Could not safely identify any adapter's original DNS settings."
+
+        snapshot = {
+            "version": 2,
+            "mode": "per_adapter_restore",
+            "interfaces": names,
+            "adapters": adapters,
+            "family_dns": list(FAMILY_DNS),
+        }
+        try:
+            DNS_BACKUP.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+        except OSError as exc:
+            return False, f"Could not save DNS backup; network settings were not changed: {exc}"
+
     ok_any = False
     for name in names:
         c1, _ = _run(
             ["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", FAMILY_DNS[0], "primary"]
         )
-        _run(["netsh", "interface", "ip", "add", "dns", f"name={name}", FAMILY_DNS[1], "index=2"])
-        if c1 == 0:
-            ok_any = True
+        if c1 != 0:
+            continue
+        c2, _ = _run(
+            ["netsh", "interface", "ip", "add", "dns", f"name={name}", FAMILY_DNS[1], "index=2"]
+        )
+        ok_any = True
+        if c2 != 0:
+            # Keep the snapshot; cleanup will restore the original config.
+            continue
+
     _run(["ipconfig", "/flushdns"])
     if ok_any:
         return True, "Family DNS applied (CleanBrowsing Family)."
@@ -252,6 +325,18 @@ def restore_dns_to_normal() -> None:
             return
         names = [str(name) for name in names if str(name).strip()]
         if any(name not in adapters or not isinstance(adapters[name], dict) for name in names):
+            return
+        version = data.get("version")
+        for name in names:
+            entry = adapters[name]
+            mode = entry.get("mode")
+            servers = entry.get("servers") or []
+            if mode == "static" and servers:
+                continue
+            if mode == "dhcp" and version == 2:
+                continue
+            # Legacy snapshots used "dhcp" as a fallback when inspection failed.
+            # That is ambiguous, so keep the backup rather than resetting the adapter.
             return
     except (OSError, TypeError, json.JSONDecodeError):
         # A corrupt or incomplete snapshot must not reset adapters to DHCP.
@@ -303,8 +388,8 @@ def set_system_proxy(
     try:
         import winreg
 
-        if enable and snapshot:
-            snapshot_proxy()
+        if enable and snapshot and not snapshot_proxy():
+            return False, "Could not safely save your existing proxy settings; proxy was not changed."
         key = winreg.OpenKey(
             winreg.HKEY_CURRENT_USER,
             r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
