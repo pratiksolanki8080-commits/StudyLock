@@ -99,6 +99,22 @@ A browser tab cannot take control of the phone operating system. On Android, app
 - Break Arena with 14 games, including Minesweeper and Word Sprint, plus consolidation rest and guided meditation.
 - Session persistence and sign-in resume.
 
+## Daily goals and accountability
+
+When StudyLock opens, it asks for today's 1–5 priorities if no plan has been saved for that date. Each task can be checked off on the Home dashboard; completed tasks turn sage green and keep a completion timestamp. The dashboard shows today's focused minutes, session count, task completion, and the current week's focus total.
+
+The **Daily plan** page lets you choose weekly study days and a 24-hour start/end window. While StudyLock remains open or minimised in the notification area, it checks those times and prompts for the daily plan or end-of-day review. If it was closed at the end of the day, an unfinished previous-day review is shown the next time the app opens. These reminders do not launch a focus lock automatically.
+
+The daily check-in includes an optional accountability partner and the prompt **“If I don't complete a task, I will…”**. This is saved locally; StudyLock does not automatically contact or message the person. The existing **“When I feel the urge to quit”** if-then field remains separate and is still used by the focus session.
+
+The end-of-day review asks what helped or got in the way and asks for tomorrow's first step. Tasks, study-session start/end timestamps, minutes, completion state and reflections are stored locally under `%LOCALAPPDATA%\\StudyLock\\daily_plan.json`.
+
+## Spotify during breaks
+
+The Break Arena opens the Spotify desktop app through its registered `spotify:` link. When the break timer reaches zero, StudyLock asks Windows' Global System Media Transport Controls to pause **only a playing media session whose app identity contains Spotify**, and waits for the pause operation result before completing the break screen. Other media apps are not paused by this break-end action.
+
+For this targeted stop to work, use the native Spotify desktop app. Spotify Web Player runs under the browser's app identity, so StudyLock cannot safely distinguish its audio from other browser tabs and will not pause the whole browser. The separate **Pause currently playing media when a block starts** setting still pauses any active Windows media session at focus start, if enabled.
+
 ## Memory & review planner
 
 When a completed session saves an active-recall note, StudyLock adds the topic to a local review queue. The default self-test intervals are 1, 3, 7 and 14 days. Mark **I recalled it** to progress to the next interval, or **Needs practice** to bring it back the next day. Try to retrieve the concept before opening the note. These are useful defaults, not a universal optimal schedule; adjust based on how difficult retrieval feels.
