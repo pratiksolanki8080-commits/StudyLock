@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.spec
+/build/
+/dist/
+/installer/Output/
+/assets/StudyLock.ico
+/assets/StudyLock.png
+/assets/studylock-logo.webp
+/android/.gradle/
+/android/build/
+/android/app/build/
+.vscode/
+.idea/
