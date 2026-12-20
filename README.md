@@ -45,7 +45,7 @@ StudyLock attempts to restore the Android Do Not Disturb mode it read before cha
 - Study audio presets: silence, pink noise, rain, wind and stereo binaural tones (headphones required for binaural presets).
 - A 5-minute warmup with the option to continue or switch to Flowtime.
 - An urge gate before ending early.
-- A Parking Lot for distracting thoughts (`Ctrl+J) on Windows; thoughts can also be sent from the phone page.
+- A Parking Lot for distracting thoughts (Ctrl+J) on Windows; thoughts can also be sent from the phone page.
 - Optional 2-minute Active Recall before the completion screen.
 - A completion/reward screen and optional rest activities, including meditation and mini-games.
 
@@ -116,7 +116,7 @@ Do not remove unrelated hosts-file entries.
 Compile all Python modules from the repository root:
 
 ```powershell
-py -m py_compile studylock.py studylock\\*.py studylock\\games\\*.py
+Get-ChildItem -Recurse -Filter *.py | Where-Object { $_.FullName -notmatch '\\.git\\' } | ForEach-Object { py -m py_compile $_.FullName }
 ```
 
 The GitHub Actions workflow also runs compilation and import smoke checks on pushes and pull requests.
