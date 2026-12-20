@@ -60,6 +60,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
     @Volatile private var returnRequired = false
     private var lastForeground = ""
     private var lastReportedExternal = ""
+    @Volatile private var lastUsageAccessState: Boolean? = null
     private var alarmActive = false
     private var alarmStartedAt = 0L
     private var alarmStep = 0
@@ -198,6 +199,10 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     if (state != null) {
                         currentConfig = state.optJSONObject("android_companion") ?: JSONObject()
                         if (state.optBoolean("ended", false)) {
+                            getSharedPreferences("studylock", MODE_PRIVATE).edit()
+                                .putBoolean("monitoring_active", false)
+                                .putBoolean("pin_request_attempted", false)
+                                .apply()
                             handler.post {
                                 sendBroadcast(Intent(ACTION_SESSION_ENDED).setPackage(packageName))
                                 stopSelf()
@@ -210,8 +215,17 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                         }
                     }
 
-                    val foreground = currentForegroundPackage()
-                    val appVisible = if (hasUsageAccess()) {
+                    val usageAccess = hasUsageAccess()
+                    if (lastUsageAccessState == true && !usageAccess) {
+                        // Permissions remain under Android's control, but loss of app-switch
+                        // visibility during a live block must be reported to the PC immediately.
+                        setReturnRequired(true)
+                        reportBreach("Android Usage Access was revoked during the focus session")
+                        handler.post { triggerAlarm() }
+                    }
+                    lastUsageAccessState = usageAccess
+                    val foreground = if (usageAccess) currentForegroundPackage() else ""
+                    val appVisible = if (usageAccess) {
                         foreground == packageName
                     } else {
                         getSharedPreferences("studylock", MODE_PRIVATE).getBoolean("app_visible", false)
@@ -450,7 +464,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // The visible foreground service continues unless the user stops it in the app or Android settings.
+        // The foreground service is sticky; Android may recreate it after reclaiming the process.
         super.onTaskRemoved(rootIntent)
     }
 

@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 APP_NAME = "StudyLock"
@@ -15,6 +16,8 @@ STATE_FILE = STATE_DIR / "session.json"
 STATS_FILE = STATE_DIR / "stats.json"
 PARKING_FILE = STATE_DIR / "parking_lot.json"
 RECALLS_DIR = STATE_DIR / "recalls"
+REVIEW_QUEUE_FILE = STATE_DIR / "review_queue.json"
+REVIEW_INTERVAL_DAYS = (1, 3, 7, 14)
 HOSTS_BACKUP = STATE_DIR / "hosts.backup"
 STARTUP_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / (
     r"Microsoft\Windows\Start Menu\Programs\Startup"
@@ -274,8 +277,119 @@ def record_session_stats(
     return stats
 
 
+def _read_review_queue() -> list[dict]:
+    try:
+        data = json.loads(REVIEW_QUEUE_FILE.read_text(encoding="utf-8"))
+        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def _write_review_queue(items: list[dict]) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    temp = REVIEW_QUEUE_FILE.with_suffix(".tmp")
+    temp.write_text(json.dumps(items, indent=2), encoding="utf-8")
+    temp.replace(REVIEW_QUEUE_FILE)
+
+
+def schedule_recall_reviews(
+    block_name: str,
+    note_path: str | Path,
+    *,
+    now: dt.datetime | None = None,
+) -> dict | None:
+    """Schedule self-tests at 1, 3, 7 and 14-day intervals after an active-recall note."""
+    note = Path(note_path)
+    if not note.exists():
+        return None
+    created = now or dt.datetime.now()
+    task = {
+        "id": uuid.uuid4().hex,
+        "topic": (block_name or "Study block").strip() or "Study block",
+        "note_path": str(note),
+        "created_at": created.isoformat(timespec="minutes"),
+        "due_date": (created.date() + dt.timedelta(days=REVIEW_INTERVAL_DAYS[0])).isoformat(),
+        "stage": 0,
+        "review_count": 0,
+        "status": "active",
+    }
+    try:
+        items = _read_review_queue()
+        items.append(task)
+        _write_review_queue(items[-500:])
+        return task
+    except OSError:
+        return None
+
+
+def load_review_queue(*, today: dt.date | None = None) -> dict[str, list[dict]]:
+    """Return due, upcoming and mastered review tasks for the local Review Planner."""
+    current = today or dt.date.today()
+    due: list[dict] = []
+    upcoming: list[dict] = []
+    mastered: list[dict] = []
+    for item in _read_review_queue():
+        status = item.get("status", "active")
+        if status == "mastered":
+            mastered.append(item)
+            continue
+        if status != "active":
+            continue
+        try:
+            due_date = dt.date.fromisoformat(str(item.get("due_date", "")))
+        except ValueError:
+            due.append(item)
+            continue
+        (due if due_date <= current else upcoming).append(item)
+    due.sort(key=lambda x: (str(x.get("due_date", "")), str(x.get("topic", "")).lower()))
+    upcoming.sort(key=lambda x: (str(x.get("due_date", "")), str(x.get("topic", "")).lower()))
+    mastered.sort(key=lambda x: str(x.get("topic", "")).lower())
+    return {"due": due, "upcoming": upcoming, "mastered": mastered}
+
+
+def record_review_result(
+    review_id: str,
+    remembered: bool,
+    *,
+    now: dt.datetime | None = None,
+) -> dict | None:
+    """Advance a successful recall interval or bring a difficult topic back tomorrow."""
+    if not review_id:
+        return None
+    current = now or dt.datetime.now()
+    items = _read_review_queue()
+    for item in items:
+        if item.get("id") != review_id or item.get("status", "active") != "active":
+            continue
+        item["review_count"] = int(item.get("review_count", 0)) + 1
+        item["last_reviewed_at"] = current.isoformat(timespec="minutes")
+        item["last_result"] = "remembered" if remembered else "needs-practice"
+        if remembered:
+            next_stage = int(item.get("stage", 0)) + 1
+            if next_stage >= len(REVIEW_INTERVAL_DAYS):
+                item["stage"] = next_stage
+                item["status"] = "mastered"
+                item["mastered_at"] = current.isoformat(timespec="minutes")
+            else:
+                item["stage"] = next_stage
+                item["due_date"] = (
+                    current.date() + dt.timedelta(days=REVIEW_INTERVAL_DAYS[next_stage])
+                ).isoformat()
+        else:
+            item["stage"] = 0
+            item["due_date"] = (
+                current.date() + dt.timedelta(days=REVIEW_INTERVAL_DAYS[0])
+            ).isoformat()
+        try:
+            _write_review_queue(items)
+        except OSError:
+            return None
+        return item
+    return None
+
+
 def save_recall_note(block_name: str, text: str) -> Path | None:
-    """Save 2-minute active recall brain dump as a dated Markdown file."""
+    """Save an active-recall brain dump and queue spaced self-tests."""
     cleaned = text.strip()
     if not cleaned:
         return None
@@ -283,13 +397,13 @@ def save_recall_note(block_name: str, text: str) -> Path | None:
         RECALLS_DIR.mkdir(parents=True, exist_ok=True)
         now = dt.datetime.now()
         slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", block_name.strip() or "study")[:40].strip("_") or "study"
-        path = RECALLS_DIR / f"{now.strftime('%Y-%m-%d_%H%M')}_{slug}.md"
+        path = RECALLS_DIR / f"{now.strftime('%Y-%m-%d_%H%M%S')}_{slug}.md"
         md = f"# Active Recall: {block_name or 'Study block'}\n\n- Date: {now.strftime('%Y-%m-%d %H:%M')}\n\n{cleaned}\n"
         path.write_text(md, encoding="utf-8")
+        schedule_recall_reviews(block_name, path, now=now)
         return path
     except Exception:
         return None
-
 
 def save_parking_lot(items: list[str]) -> None:
     try:

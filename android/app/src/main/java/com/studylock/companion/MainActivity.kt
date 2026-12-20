@@ -3,6 +3,7 @@ package com.studylock.companion
 import android.Manifest
 import android.app.Activity
 import android.app.AppOpsManager
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
+import android.os.PowerManager
 import android.provider.Settings
 import android.graphics.Color
 import android.graphics.Typeface
@@ -25,15 +27,22 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private lateinit var urlInput: EditText
     private lateinit var statusLine: TextView
+    private var startButton: Button? = null
     private var pendingStart = false
     private var endReceiverRegistered = false
     private val sessionEndedReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            getSharedPreferences("studylock", MODE_PRIVATE).edit()
+                .putBoolean("monitoring_active", false)
+                .putBoolean("pin_request_attempted", false)
+                .apply()
             runCatching { stopLockTask() }
             if (::statusLine.isInitialized) {
-                statusLine.text = "Focus session ended · screen pinning released"
+                statusLine.text = "Focus session completed · phone monitoring stopped"
                 statusLine.setTextColor(sage)
             }
+            startButton?.isEnabled = true
+            startButton?.text = "Start phone monitoring"
         }
     }
     private val bg = Color.rgb(10, 16, 13)
@@ -64,6 +73,17 @@ class MainActivity : Activity() {
         setIntent(intent)
         handlePairIntent(intent)
         if (::urlInput.isInitialized) urlInput.setText(intent.data?.getQueryParameter("url") ?: urlInput.text.toString())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+        val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
+        if (prefs.getBoolean("monitoring_active", false) &&
+            !prefs.getBoolean("pin_request_attempted", false)
+        ) {
+            requestScreenPinning()
+        }
     }
 
     override fun onStart() {
@@ -138,9 +158,10 @@ class MainActivity : Activity() {
             setText(getSharedPreferences("studylock", MODE_PRIVATE).getString("session_url", "") ?: "")
         }
         connection.addView(urlInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
-        connection.addView(actionButton("Start phone monitoring", sage) { startMonitoring() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
+        startButton = actionButton("Start phone monitoring", sage) { startMonitoring() }
+        connection.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
 
-        val access = card(body, "Grant the two permissions", "Usage access detects when another app comes to the foreground. The ongoing notification and foreground service keep monitoring alive under Android background limits.")
+        val access = card(body, "Monitoring permissions & background reliability", "Usage Access detects app switching. Notifications show when monitoring is active. Battery optimisation can delay or stop background work on some phones.")
         access.addView(actionButton("Open Usage Access settings", Color.rgb(39, 58, 44)) {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
@@ -149,11 +170,11 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 31)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
         }
-        access.addView(actionButton("Pin StudyLock on this screen", Color.rgb(39, 58, 44)) {
-            runCatching { startLockTask() }
-                .onSuccess { Toast.makeText(this, "Android may ask you to confirm screen pinning.", Toast.LENGTH_LONG).show() }
-                .onFailure { Toast.makeText(this, "Screen pinning is unavailable on this device.", Toast.LENGTH_LONG).show() }
+        access.addView(actionButton("Open battery optimisation settings", Color.rgb(39, 58, 44)) {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                .onFailure { Toast.makeText(this, "Open Android Settings → Apps → StudyLock → Battery and choose Unrestricted.", Toast.LENGTH_LONG).show() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
+        access.addView(label("For best reliability, find StudyLock in the battery list and select Unrestricted / Don't optimise. Android and some manufacturers can still apply limits.", 10f, muted).apply { setPadding(0, dp(6), 0, 0) })
 
         val alarm = card(body, "What happens during a focus block", "When you pick up the phone while its screen is off, or switch to another app, StudyLock reports the breach to your PC. The PC timer can pause while Android gives an escalating reminder.")
         listOf(
@@ -166,13 +187,7 @@ class MainActivity : Activity() {
         statusLine = label("Not connected yet.", 12f, sage, true)
         statusLine.setPadding(0, dp(8), 0, dp(14))
         body.addView(statusLine)
-        body.addView(actionButton("Stop monitoring", Color.rgb(72, 44, 40)) {
-            stopService(Intent(this, CompanionService::class.java))
-            runCatching { stopLockTask() }
-            statusLine.text = "Monitoring stopped."
-            statusLine.setTextColor(gold)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
-        body.addView(label("Important: this APK is an accountability alarm, not a device administrator. It cannot prevent the owner from using Android settings, force-stop, uninstall, or bypass the service. Full kiosk enforcement requires device-owner provisioning and is not enabled by an ordinary install.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
+        body.addView(label("Monitoring ends automatically when the Windows focus session ends. StudyLock requests Android screen pinning as monitoring starts. On a personal phone, Android may show its own confirmation and the owner can still leave pinning or revoke permissions in system settings. Strong kiosk mode requires explicit device-owner provisioning.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -180,13 +195,49 @@ class MainActivity : Activity() {
         return appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName) == AppOpsManager.MODE_ALLOWED
     }
 
+    private fun isBatteryOptimisationDisabled(): Boolean {
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        return power.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun isStrictLockTaskAllowed(): Boolean {
+        val policy = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        return policy.isLockTaskPermitted(packageName)
+    }
+
     private fun refreshStatus() {
         if (!::statusLine.isInitialized) return
         val permissions = mutableListOf<String>()
-        if (!hasUsageAccess()) permissions.add("Usage Access not granted")
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permissions.add("notifications not allowed")
-        statusLine.text = if (permissions.isEmpty()) "Permissions ready · monitoring can stay active" else permissions.joinToString(" · ")
+        if (!hasUsageAccess()) permissions.add("Usage Access missing")
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permissions.add("notifications off")
+        if (!isBatteryOptimisationDisabled()) permissions.add("battery optimisation active")
+        val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
+        val monitoring = prefs.getBoolean("monitoring_active", false)
+        startButton?.isEnabled = !monitoring
+        startButton?.text = if (monitoring) "Monitoring active · ends with PC session" else "Start phone monitoring"
+        val prefix = if (monitoring) "Monitoring active" else if (permissions.isEmpty()) "Ready" else "Needs attention"
+        val pinInfo = if (isStrictLockTaskAllowed()) "Managed kiosk available" else "Android screen pinning (system-confirmed)"
+        val permissionText = permissions.joinToString(" · ").ifEmpty { "permissions ready" }
+        statusLine.text = prefix + " · " + permissionText + " · " + pinInfo
         statusLine.setTextColor(if (permissions.isEmpty()) sage else gold)
+    }
+
+    private fun requestScreenPinning() {
+        val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
+        if (prefs.getBoolean("pin_request_attempted", false)) return
+        prefs.edit().putBoolean("pin_request_attempted", true).apply()
+        runCatching { startLockTask() }
+            .onSuccess {
+                val message = if (isStrictLockTaskAllowed()) {
+                    "StudyLock entered managed lock-task mode."
+                } else {
+                    "Confirm Android's screen-pinning prompt if it appears."
+                }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+            .onFailure {
+                Toast.makeText(this, "Monitoring is active, but screen pinning is unavailable on this device.", Toast.LENGTH_LONG).show()
+            }
     }
 
     private fun startMonitoring() {
@@ -209,9 +260,16 @@ class MainActivity : Activity() {
         }
         val service = Intent(this, CompanionService::class.java).putExtra(CompanionService.EXTRA_URL, url)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-        statusLine.text = "Monitoring active · keep the StudyLock notification visible"
+        getSharedPreferences("studylock", MODE_PRIVATE).edit()
+            .putBoolean("monitoring_active", true)
+            .putBoolean("pin_request_attempted", false)
+            .apply()
+        startButton?.isEnabled = false
+        startButton?.text = "Monitoring active · ends with PC session"
+        statusLine.text = "Monitoring active · requesting screen pinning"
         statusLine.setTextColor(sage)
-        Toast.makeText(this, "StudyLock phone monitoring started.", Toast.LENGTH_SHORT).show()
+        requestScreenPinning()
+        Toast.makeText(this, "StudyLock monitoring started. Follow Android's screen-pinning prompt if shown.", Toast.LENGTH_LONG).show()
     }
 
     override fun onDestroy() {
