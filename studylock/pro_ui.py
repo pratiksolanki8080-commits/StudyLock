@@ -988,12 +988,16 @@ class StudyLockDesktopApp:
     def _poll_daily_schedule(self) -> None:
         try:
             if not self._daily_modal_open:
-                plan = get_daily_plan()
-                due = reminder_due()
-                if due == "start" and not plan.get("checkin_at") and not plan.get("checkin_skipped"):
-                    self._open_daily_checkin()
-                elif due == "end" and plan.get("checkin_at") and not plan.get("reviewed_at"):
-                    self._open_day_review()
+                pending = pending_review_days()
+                if pending:
+                    self._open_day_review(day=pending[0])
+                else:
+                    plan = get_daily_plan()
+                    due = reminder_due()
+                    if due == "start" and not plan.get("checkin_at") and not plan.get("checkin_skipped"):
+                        self._open_daily_checkin()
+                    elif due == "end" and plan.get("checkin_at") and not plan.get("reviewed_at"):
+                        self._open_day_review()
         except Exception:
             pass
         try:
@@ -1001,9 +1005,19 @@ class StudyLockDesktopApp:
         except tk.TclError:
             pass
 
+    def _bring_dashboard_forward(self) -> None:
+        try:
+            self.root.deiconify()
+            self.root.state("zoomed")
+            self.root.lift()
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+
     def _open_daily_checkin(self) -> None:
         if self._daily_modal_open:
             return
+        self._bring_dashboard_forward()
         self._daily_modal_open = True
         plan = get_daily_plan()
         win = ctk.CTkToplevel(self.root)
@@ -1112,6 +1126,7 @@ class StudyLockDesktopApp:
     def _open_weekly_schedule_setup(self) -> None:
         if self._daily_modal_open:
             return
+        self._bring_dashboard_forward()
         schedule = get_weekly_schedule()
         self._daily_modal_open = True
         win = ctk.CTkToplevel(self.root)
@@ -1237,6 +1252,7 @@ class StudyLockDesktopApp:
     ) -> None:
         if self._daily_modal_open:
             return
+        self._bring_dashboard_forward()
         review_day = day or dt.date.today()
         plan = get_daily_plan(review_day)
         if plan.get("reviewed_at") and not manual:
@@ -1318,34 +1334,43 @@ class StudyLockDesktopApp:
                     tomorrow_first_step=next_entry.get(),
                     day=review_day,
                 )
-                self._daily_modal_open = False
-                win.grab_release()
-                win.destroy()
-                self._refresh_daily_dashboard()
-                self._refresh_daily_plan_page()
-                if review_day < dt.date.today():
-                    self.root.after(350, self._handle_daily_prompts)
+                close_review_window()
             except Exception as exc:
                 messagebox.showerror("StudyLock · Daily review", str(exc), parent=win)
 
+        review_actions = ctk.CTkFrame(body, fg_color="transparent")
+        review_actions.pack(fill="x", pady=(13, 0))
         ctk.CTkButton(
-            body, text="SAVE DAY REVIEW", height=42, fg_color=SAGE,
+            review_actions, text="Skip review", height=42, fg_color=INPUT,
+            hover_color=SURFACE_2, text_color=MUTED, command=skip_review,
+        ).pack(side="left")
+        ctk.CTkButton(
+            review_actions, text="SAVE DAY REVIEW", height=42, fg_color=SAGE,
             hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 11, "bold"),
             command=finish_review,
-        ).pack(fill="x", pady=(13, 0))
-        win.protocol("WM_DELETE_WINDOW", lambda: self._close_daily_review(win))
+        ).pack(side="right")
+        def skip_review() -> None:
+            try:
+                save_day_review(skipped=True, day=review_day)
+                close_review_window()
+            except Exception as exc:
+                messagebox.showerror("StudyLock · Daily review", str(exc), parent=win)
+
+        def close_review_window() -> None:
+            self._daily_modal_open = False
+            try:
+                win.grab_release()
+                win.destroy()
+            except tk.TclError:
+                pass
+            self._refresh_daily_dashboard()
+            self._refresh_daily_plan_page()
+            if review_day < dt.date.today():
+                self.root.after(350, self._handle_daily_prompts)
+
+        win.protocol("WM_DELETE_WINDOW", skip_review)
         win.lift()
         win.focus_force()
-
-    def _close_daily_review(self, win) -> None:
-        self._daily_modal_open = False
-        try:
-            win.grab_release()
-            win.destroy()
-        except tk.TclError:
-            pass
-        self._refresh_daily_dashboard()
-        self._refresh_daily_plan_page()
 
     def _set_profile(self, key: str) -> None:
         self.profile_var.set(key)
