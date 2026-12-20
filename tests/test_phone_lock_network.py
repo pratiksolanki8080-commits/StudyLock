@@ -1,0 +1,102 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import studylock.network as network
+from studylock.phone_lock import PhoneLockServer
+
+
+class PhoneLockStateTests(unittest.TestCase):
+    def make_server(self) -> PhoneLockServer:
+        with patch("studylock.phone_lock.get_lan_ip", return_value="127.0.0.1"):
+            return PhoneLockServer(
+                block_name="Test session",
+                mode="flowtime",
+                start_unix=100.0,
+                end_unix=43_300.0,
+            )
+
+    def test_flowtime_start_time_can_be_synced(self) -> None:
+        server = self.make_server()
+        server.update_session(start_unix=145.5, mode="flowtime", paused=True)
+
+        state = server.snapshot_payload()
+        self.assertEqual(state["start_unix"], 145.5)
+        self.assertEqual(state["mode"], "flowtime")
+        self.assertTrue(state["paused"])
+
+    def test_phone_breach_stays_latched_until_pc_acknowledges_it(self) -> None:
+        server = self.make_server()
+        server._handle_heartbeat(visible=True)
+        server._handle_breach("Phone left StudyLock")
+        server._handle_heartbeat(visible=True)
+
+        status = server.check_status()
+        self.assertTrue(status["connected"])
+        self.assertTrue(status["breached"])
+
+        server.update_session(clear_breach=True)
+        status = server.check_status()
+        self.assertFalse(status["breached"])
+
+
+class NetworkRestoreTests(unittest.TestCase):
+    def test_missing_proxy_snapshot_does_not_change_user_proxy(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing_backup = Path(temp_dir) / "does-not-exist.json"
+            with patch.object(network, "PROXY_BACKUP", missing_backup):
+                with patch.object(network, "set_system_proxy") as set_proxy:
+                    network.restore_proxy_from_snapshot()
+                set_proxy.assert_not_called()
+
+    def test_missing_dns_snapshot_does_not_reset_adapters(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing_backup = Path(temp_dir) / "does-not-exist.json"
+            with patch.object(network, "DNS_BACKUP", missing_backup):
+                with patch.object(network, "_interface_names") as interfaces:
+                    with patch.object(network, "_run") as run:
+                        network.restore_dns_to_normal()
+                interfaces.assert_not_called()
+                run.assert_not_called()
+
+    def test_static_secondary_dns_restore_uses_netsh_dns_command(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backup = Path(temp_dir) / "dns_backup.json"
+            backup.write_text(
+                json.dumps(
+                    {
+                        "mode": "per_adapter_restore",
+                        "interfaces": ["Wi-Fi"],
+                        "adapters": {
+                            "Wi-Fi": {
+                                "mode": "static",
+                                "servers": ["8.8.8.8", "8.8.4.4"],
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(network, "DNS_BACKUP", backup):
+                with patch.object(network, "_run", return_value=(0, "")) as run:
+                    network.restore_dns_to_normal()
+
+            run.assert_any_call(
+                [
+                    "netsh",
+                    "interface",
+                    "ip",
+                    "add",
+                    "dns",
+                    "name=Wi-Fi",
+                    "8.8.4.4",
+                    "index=2",
+                ]
+            )
+            self.assertFalse(backup.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
