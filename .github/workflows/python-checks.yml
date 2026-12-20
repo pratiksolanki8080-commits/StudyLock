@@ -53,3 +53,6 @@ jobs:
               importlib.import_module(module)
           print(f"Imported {len(modules)} StudyLock modules successfully.")
           PY
+
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
