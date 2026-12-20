@@ -7,6 +7,8 @@ import time
 import webbrowser
 import tkinter as tk
 
+from studylock.process_utils import hidden_subprocess_kwargs
+
 from studylock.sounds import pause_spotify_media, play_loop, play_once, stop_sounds
 
 SPOTIFY_FOCUS = "".join(["https://", "open.", "spotify", ".com/genre/0JQ5DJlgRkc0ujFHUshtpT"])
@@ -426,6 +428,7 @@ def _speak(text: str) -> None:
             capture_output=True,
             check=False,
             timeout=60,
+            **hidden_subprocess_kwargs(),
         )
     except Exception:
         pass
