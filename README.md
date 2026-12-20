@@ -49,7 +49,7 @@ The Windows workflow packages StudyLock as a windowed executable and an Inno Set
 
 After installation, launch it from the desktop shortcut or Start menu. You do not need to open PowerShell or CMD every time. Windows may show a UAC prompt because system-level website protections need administrator access.
 
-**Window behaviour:** StudyLock opens maximised. Clicking the window's **X** saves your preferences and hides the app in the Windows notification area next to the clock, so it can stay available without occupying the taskbar. Right-click the StudyLock tray icon and choose **Open StudyLock** to restore it, or **Quit StudyLock** to exit fully.
+**Window behaviour:** StudyLock opens maximised. Use **Minimize to tray** to put its icon in the Windows notification area beside the clock; there is no floating timer/pill bar on the desktop. Clicking the window's **X** exits StudyLock completely and removes its tray icon. While minimised, right-click the tray icon and choose **Open StudyLock** or **Quit StudyLock**.
 
 A portable `StudyLock.exe` is included in the same artifact for users who prefer not to install it.
 
@@ -96,7 +96,9 @@ A browser tab cannot take control of the phone operating system. On Android, app
 - QR phone timer sync, pause-on-breach and optional legacy ADB bridge.
 - Focus sound presets, if-then plan, personal stake and an urge gate.
 - Parking Lot for distracting thoughts, Active Recall checkpoint, session history and recovery breaks.
-- Break Arena with 14 games, including Minesweeper and Word Sprint, plus consolidation rest and guided meditation.
+- Configurable protected short breaks during a focus session (for example, 5 minutes after every 30 focus minutes).
+- During protected rest, the focus timer pauses but Windows app/site rules and phone monitoring remain active. The full-screen rest shield has no games or free-use unlock path; Spotify desktop is the one temporary app exception.
+- Optional protected final rest before the focus session unlocks. Flowtime uses a recommended rest length based on focused time.
 - Session persistence and sign-in resume.
 
 ## Daily goals and accountability
@@ -109,11 +111,15 @@ The daily check-in includes an optional accountability partner and the prompt **
 
 The end-of-day review asks what helped or got in the way and asks for tomorrow's first step. Tasks, study-session start/end timestamps, minutes, completion state and reflections are stored locally under `%LOCALAPPDATA%\\StudyLock\\daily_plan.json`.
 
-## Spotify during breaks
+## Protected short breaks and Spotify
 
-The Break Arena opens the Spotify desktop app through its registered `spotify:` link. When the break timer reaches zero, StudyLock attempts to pause a Spotify-specific Windows media session on the next 500 ms timer tick. It waits for Windows' asynchronous pause result before showing the break-complete message.
+On **Home → Session rhythm**, enable **Take protected short breaks during long sessions** and set the interval and rest length. The defaults are a 5-minute rest after every 30 minutes of focused work. For a 60-minute session, this means a protected rest halfway through, then the configured final rest before the app unlocks.
 
-This targets **only a playing native Spotify media session** and does not pause unrelated media apps. Windows must expose an active Spotify session for confirmation. Spotify Web Player is reported under the browser's app identity, so it cannot safely be distinguished from other browser tabs; StudyLock leaves Web Player alone and tells you to pause it manually. The separate **Pause currently playing media when a block starts** setting still pauses any active Windows media session at focus start, if enabled.
+The rest screen is a full-screen shield inside the existing focus window. It pauses the focus countdown, but keeps the site's proxy/host rules, app allowlist/process watcher and phone monitoring active. It does not open the old Break Arena, games or a free-use desktop. The user can return to focus early; otherwise the rest ends automatically.
+
+**Spotify:** choose **Open Spotify** on the protected-rest screen. StudyLock asks Windows to open the native Spotify desktop app through its registered URI (without launching CMD or PowerShell). If Windows has no Spotify URI association, it falls back to Spotify's web player. During rest, Spotify's delivery domains are temporarily added to the local strict allowlist, then removed when focus resumes. The app allowlist temporarily permits `Spotify.exe` only if the user has not explicitly blocked it.
+
+At rest end, StudyLock attempts to pause only a playing native Spotify media session and waits for the Windows result. Other media apps are not paused. Spotify Web Player is identified as browser media and cannot safely be paused without also affecting unrelated browser tabs; it may need manual pause. The separate **Pause currently playing media when a block starts** option still pauses any active Windows media at focus start, if enabled.
 
 ## Memory & review planner
 
