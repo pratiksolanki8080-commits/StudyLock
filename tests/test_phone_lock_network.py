@@ -2,8 +2,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from studylock.overlay import StudyOverlay
 import studylock.network as network
 from studylock.phone_lock import PhoneLockServer
 
@@ -41,6 +42,46 @@ class PhoneLockStateTests(unittest.TestCase):
         status = server.check_status()
         self.assertFalse(status["breached"])
 
+
+    def test_flowtime_pause_adjustment_is_persisted_and_synced_to_phone(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay.phone_lock = MagicMock()
+        overlay.phone_lock.check_status.return_value = {
+            "paired": True,
+            "connected": False,
+            "breached": True,
+            "breach_count": 1,
+            "breach_reason": "Phone disconnected",
+        }
+        overlay.require_phone_lock = False
+        overlay.pause_on_phone_breach = True
+        overlay._skipped_phone_req = False
+        overlay._last_phone_breach_count = 0
+        overlay.mode = "flowtime"
+        overlay.start_unix = 100.0
+        overlay.end_unix = 43_300.0
+        overlay.urge_count = 0
+        overlay._tick_n = 10
+        overlay._was_timer_frozen = False
+        overlay.on_timer_sync = MagicMock()
+        overlay.phone_alert_lbl = MagicMock()
+        overlay.phone_btn = None
+        overlay._phone_qr_status_lbl = None
+        overlay._pill_phone_lbl = None
+
+        with patch("studylock.overlay.play_once"):
+            frozen = overlay._sync_phone_state(1.25)
+
+        self.assertTrue(frozen)
+        self.assertEqual(overlay.start_unix, 101.25)
+        overlay.on_timer_sync.assert_called_once_with(101.25, 43_300.0, "flowtime")
+        overlay.phone_lock.update_session.assert_called_once_with(
+            start_unix=101.25,
+            end_unix=43_300.0,
+            mode="flowtime",
+            paused=True,
+            clear_breach=False,
+        )
 
 class NetworkRestoreTests(unittest.TestCase):
     def test_missing_proxy_snapshot_does_not_change_user_proxy(self) -> None:
