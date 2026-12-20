@@ -1,15 +1,13 @@
 from __future__ import annotations
 
 import math
-import os
 import subprocess
 import time
-import webbrowser
 import tkinter as tk
 
 from studylock.process_utils import hidden_subprocess_kwargs
 
-from studylock.sounds import pause_spotify_media, play_loop, play_once, stop_sounds
+from studylock.sounds import launch_spotify, pause_spotify_media, play_loop, play_once, stop_sounds
 
 SPOTIFY_FOCUS = "".join(["https://", "open.", "spotify", ".com/genre/0JQ5DJlgRkc0ujFHUshtpT"])
 SPOTIFY_URI = "spotify:search:lofi%20focus"
@@ -393,18 +391,15 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         render_meditation(body, end_at, state, open_spotify, clear_body, show_menu, _guided_meditation)
 
     def open_spotify() -> None:
-        state["spotify_opened"] = True
-        try:
-            if os.name == "nt":
-                # Prefer the desktop client so Windows exposes a Spotify-specific
-                # media session that StudyLock can pause without touching other apps.
-                os.startfile(SPOTIFY_URI)
-                state["spotify_native"] = True
-            else:
-                webbrowser.open(SPOTIFY_URI)
-        except Exception:
-            state["spotify_native"] = False
-            webbrowser.open(SPOTIFY_FOCUS)
+        result = launch_spotify()
+        state["spotify_opened"] = result in ("desktop", "web")
+        state["spotify_native"] = result == "desktop"
+        if result == "failed":
+            messagebox.showwarning(
+                "StudyLock · Spotify",
+                "Spotify could not be opened. Install the Spotify desktop app or check your default browser.",
+                parent=root,
+            )
 
     show_menu()
     tick()
