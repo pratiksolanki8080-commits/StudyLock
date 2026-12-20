@@ -111,9 +111,9 @@ The end-of-day review asks what helped or got in the way and asks for tomorrow's
 
 ## Spotify during breaks
 
-The Break Arena opens the Spotify desktop app through its registered `spotify:` link. When the break timer reaches zero, StudyLock asks Windows' Global System Media Transport Controls to pause **only a playing media session whose app identity contains Spotify**, and waits for the pause operation result before completing the break screen. Other media apps are not paused by this break-end action.
+The Break Arena opens the Spotify desktop app through its registered `spotify:` link. When the break timer reaches zero, StudyLock attempts to pause a Spotify-specific Windows media session on the next 500 ms timer tick. It waits for Windows' asynchronous pause result before showing the break-complete message.
 
-For this targeted stop to work, use the native Spotify desktop app. Spotify Web Player runs under the browser's app identity, so StudyLock cannot safely distinguish its audio from other browser tabs and will not pause the whole browser. The separate **Pause currently playing media when a block starts** setting still pauses any active Windows media session at focus start, if enabled.
+This targets **only a playing native Spotify media session** and does not pause unrelated media apps. Windows must expose an active Spotify session for confirmation. Spotify Web Player is reported under the browser's app identity, so it cannot safely be distinguished from other browser tabs; StudyLock leaves Web Player alone and tells you to pause it manually. The separate **Pause currently playing media when a block starts** setting still pauses any active Windows media session at focus start, if enabled.
 
 ## Memory & review planner
 
