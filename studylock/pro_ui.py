@@ -235,7 +235,7 @@ class StudyLockDesktopApp:
             existing = _lines(box.get("1.0", "end"))
             if process_name.lower() in {item.lower() for item in existing}:
                 return
-            box.insert("end", ("" if not box.get("1.0", "end").strip() else "\\n") + process_name)
+            box.insert("end", ("" if not box.get("1.0", "end").strip() else "\n") + process_name)
 
         ctk.CTkButton(
             parent,
