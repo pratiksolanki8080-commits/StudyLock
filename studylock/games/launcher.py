@@ -343,12 +343,12 @@ def open_game_launcher(break_minutes: int = 8) -> None:
             fn(win)
 
         for i, (name, tag, description, fn) in enumerate(games):
-            r, col = divmod(i, 3)
+            r, col = divmod(i, 4)
             tile = tk.Frame(grid, bg=CARD, highlightbackground="#29392E", highlightthickness=1, padx=12, pady=11)
             tile.grid(row=r, column=col, sticky="nsew", padx=5, pady=5)
             tk.Label(tile, text=f"{i + 1:02d}  /  {tag}", font=("Segoe UI", 8, "bold"), fg=AMBER, bg=CARD).pack(anchor="w")
             tk.Label(tile, text=name, font=("Segoe UI", 12, "bold"), fg=FG, bg=CARD).pack(anchor="w", pady=(7, 3))
-            tk.Label(tile, text=description, font=("Segoe UI", 8), fg=MUTED, bg=CARD, wraplength=160, justify="left", height=2).pack(anchor="w")
+            tk.Label(tile, text=description, font=("Segoe UI", 8), fg=MUTED, bg=CARD, wraplength=140, justify="left", height=2).pack(anchor="w")
             tk.Button(
                 tile,
                 text="PLAY  →",
@@ -362,7 +362,7 @@ def open_game_launcher(break_minutes: int = 8) -> None:
                 pady=6,
                 command=lambda f=fn, n=name: run(f, n),
             ).pack(fill="x", pady=(9, 0))
-        for col in range(3):
+        for col in range(4):
             grid.columnconfigure(col, weight=1, uniform="game-cards")
         tk.Button(body, text="← Back to break menu", command=show_menu, bg=INPUT, fg=FG, relief="flat", padx=14, pady=7).pack(pady=(8, 5))
 
