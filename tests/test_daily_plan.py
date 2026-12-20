@@ -54,6 +54,19 @@ class DailyPlanTests(unittest.TestCase):
         daily_plan.save_day_review(day=today.date())
         self.assertIsNone(daily_plan.reminder_due(today.replace(hour=21, minute=5)))
 
+    def test_first_run_weekly_schedule_prompt_can_be_skipped_or_saved(self) -> None:
+        self.assertFalse(daily_plan.get_weekly_schedule()["setup_prompted"])
+        saved = daily_plan.mark_weekly_schedule_prompted()
+        self.assertTrue(saved["setup_prompted"])
+        self.assertFalse(daily_plan.get_weekly_schedule()["enabled"])
+
+    def test_saving_weekly_schedule_marks_setup_prompt_complete(self) -> None:
+        saved = daily_plan.save_weekly_schedule(
+            enabled=True, days=[0, 2, 4], start_time="07:30", end_time="21:00"
+        )
+        self.assertTrue(saved["setup_prompted"])
+        self.assertEqual(saved["days"], [0, 2, 4])
+
     def test_reminder_is_not_due_on_disabled_weekday(self) -> None:
         daily_plan.save_weekly_schedule(
             enabled=True, days=[1], start_time="08:00", end_time="20:00"
