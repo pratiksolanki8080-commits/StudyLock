@@ -1,5 +1,7 @@
 import json
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -94,6 +96,59 @@ class NetworkRestoreTests(unittest.TestCase):
                     network.restore_proxy_from_snapshot()
                 set_proxy.assert_not_called()
 
+    def test_proxy_snapshot_failure_does_not_write_false_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backup = Path(temp_dir) / "proxy_backup.json"
+            fake_winreg = types.SimpleNamespace(
+                HKEY_CURRENT_USER=1,
+                KEY_READ=1,
+                OpenKey=MagicMock(side_effect=PermissionError("registry access denied")),
+            )
+            with patch.object(network, "PROXY_BACKUP", backup):
+                with patch.object(network, "STATE_DIR", Path(temp_dir)):
+                    with patch.dict(sys.modules, {"winreg": fake_winreg}):
+                        self.assertFalse(network.snapshot_proxy())
+            self.assertFalse(backup.exists())
+
+    def test_proxy_change_is_refused_when_snapshot_cannot_be_read(self) -> None:
+        fake_winreg = types.SimpleNamespace(OpenKey=MagicMock())
+        with patch.dict(sys.modules, {"winreg": fake_winreg}):
+            with patch.object(network, "snapshot_proxy", return_value=False):
+                ok, _ = network.set_system_proxy(True, snapshot=True)
+        self.assertFalse(ok)
+        fake_winreg.OpenKey.assert_not_called()
+
+    def test_failed_dns_inspection_is_unknown_not_dhcp(self) -> None:
+        with patch.object(network, "_run", return_value=(1, "Access is denied")):
+            state = network._capture_adapter_dns("Wi-Fi")
+        self.assertEqual(state, {"mode": "unknown", "servers": []})
+
+    def test_family_dns_skips_adapters_with_unknown_original_dns(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backup = Path(temp_dir) / "dns_backup.json"
+            with patch.object(network, "STATE_DIR", Path(temp_dir)):
+                with patch.object(network, "DNS_BACKUP", backup):
+                    with patch.object(network, "_interface_names", return_value=["Wi-Fi"]):
+                        with patch.object(
+                            network,
+                            "_capture_adapter_dns",
+                            return_value={"mode": "unknown", "servers": []},
+                        ):
+                            with patch.object(network, "_run") as run:
+                                ok, _ = network.apply_family_dns()
+            self.assertFalse(ok)
+            self.assertFalse(backup.exists())
+            run.assert_not_called()
+
+    def test_family_dns_keeps_existing_cleanbrowsing_dns_in_snapshot(self) -> None:
+        with patch.object(
+            network,
+            "_run",
+            return_value=(0, "Statically configured DNS servers: 185.228.168.168"),
+        ):
+            state = network._capture_adapter_dns("Wi-Fi")
+        self.assertEqual(state, {"mode": "static", "servers": ["185.228.168.168"]})
+
     def test_missing_dns_snapshot_does_not_reset_adapters(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             missing_backup = Path(temp_dir) / "does-not-exist.json"
@@ -140,12 +195,32 @@ class NetworkRestoreTests(unittest.TestCase):
             )
             self.assertFalse(backup.exists())
 
+    def test_ambiguous_legacy_dhcp_backup_is_not_applied_or_deleted(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backup = Path(temp_dir) / "dns_backup.json"
+            backup.write_text(
+                json.dumps(
+                    {
+                        "mode": "per_adapter_restore",
+                        "interfaces": ["Wi-Fi"],
+                        "adapters": {"Wi-Fi": {"mode": "dhcp", "servers": []}},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(network, "DNS_BACKUP", backup):
+                with patch.object(network, "_run") as run:
+                    network.restore_dns_to_normal()
+            self.assertTrue(backup.exists())
+            run.assert_not_called()
+
     def test_failed_dns_restore_keeps_original_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             backup = Path(temp_dir) / "dns_backup.json"
             backup.write_text(
                 json.dumps(
                     {
+                        "version": 2,
                         "mode": "per_adapter_restore",
                         "interfaces": ["Wi-Fi"],
                         "adapters": {"Wi-Fi": {"mode": "dhcp", "servers": []}},
