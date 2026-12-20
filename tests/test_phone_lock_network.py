@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from studylock.overlay import StudyOverlay
 import studylock.network as network
 from studylock.phone_lock import PhoneLockServer
+from studylock.session import adjust_phone_pause_for_resume
 
 
 class PhoneLockStateTests(unittest.TestCase):
@@ -63,6 +64,7 @@ class PhoneLockStateTests(unittest.TestCase):
         overlay.urge_count = 0
         overlay._tick_n = 10
         overlay._was_timer_frozen = False
+        overlay._was_phone_paired = False
         overlay.on_timer_sync = MagicMock()
         overlay.phone_alert_lbl = MagicMock()
         overlay.phone_btn = None
@@ -74,7 +76,7 @@ class PhoneLockStateTests(unittest.TestCase):
 
         self.assertTrue(frozen)
         self.assertEqual(overlay.start_unix, 101.25)
-        overlay.on_timer_sync.assert_called_once_with(101.25, 43_300.0, "flowtime")
+        overlay.on_timer_sync.assert_called_once_with(101.25, 43_300.0, "flowtime", True, True)
         overlay.phone_lock.update_session.assert_called_once_with(
             start_unix=101.25,
             end_unix=43_300.0,
@@ -158,6 +160,55 @@ class NetworkRestoreTests(unittest.TestCase):
             self.assertTrue(backup.exists())
             run.assert_called_once()
 
+
+
+class SessionResumeTests(unittest.TestCase):
+    def test_countdown_offline_pause_is_added_before_session_expiry(self) -> None:
+        session = {
+            "mode": "countdown",
+            "start_unix": 100.0,
+            "end_unix": 200.0,
+            "phone_timer_paused": True,
+            "phone_timer_saved_at": 150.0,
+        }
+
+        changed = adjust_phone_pause_for_resume(session, now=500.0)
+
+        self.assertTrue(changed)
+        self.assertEqual(session["end_unix"], 550.0)
+        self.assertFalse(session["phone_timer_paused"])
+        self.assertIsNone(session["phone_timer_saved_at"])
+        self.assertTrue(session["phone_lock_wait_on_resume"])
+
+    def test_flowtime_offline_pause_preserves_elapsed_study_time(self) -> None:
+        session = {
+            "mode": "flowtime",
+            "start_unix": 100.0,
+            "end_unix": 43_300.0,
+            "phone_timer_paused": True,
+            "phone_timer_saved_at": 150.0,
+        }
+
+        changed = adjust_phone_pause_for_resume(session, now=500.0)
+
+        self.assertTrue(changed)
+        self.assertEqual(session["start_unix"], 450.0)
+        self.assertTrue(session["phone_lock_wait_on_resume"])
+
+    def test_pause_without_valid_timestamp_still_requires_repairing_phone(self) -> None:
+        session = {
+            "mode": "countdown",
+            "start_unix": 100.0,
+            "end_unix": 200.0,
+            "phone_timer_paused": True,
+            "phone_timer_saved_at": "invalid",
+        }
+
+        changed = adjust_phone_pause_for_resume(session, now=500.0)
+
+        self.assertTrue(changed)
+        self.assertEqual(session["end_unix"], 200.0)
+        self.assertTrue(session["phone_lock_wait_on_resume"])
 
 
 if __name__ == "__main__":
