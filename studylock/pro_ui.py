@@ -26,6 +26,7 @@ from studylock.daily_plan import (
     load_daily_sessions,
     get_weekly_schedule,
     mark_daily_checkin_skipped,
+    mark_weekly_schedule_prompted,
     pending_review_days,
     record_daily_session,
     reminder_due,
@@ -969,7 +970,7 @@ class StudyLockDesktopApp:
 
     def _handle_daily_prompts(self) -> None:
         # If the app was closed at yesterday's wrap-up time, finish that review
-        # before opening a new day's check-in.
+        # before opening a new day's check-in or weekly routine setup.
         pending = pending_review_days()
         if pending:
             self._open_day_review(day=pending[0])
@@ -977,6 +978,8 @@ class StudyLockDesktopApp:
             plan = get_daily_plan()
             if not plan.get("checkin_at") and not plan.get("checkin_skipped"):
                 self._open_daily_checkin()
+            elif not get_weekly_schedule().get("setup_prompted", False):
+                self._open_weekly_schedule_setup()
             elif reminder_due() == "end" and not plan.get("reviewed_at"):
                 self._open_day_review()
         self._refresh_daily_dashboard()
@@ -1069,6 +1072,7 @@ class StudyLockDesktopApp:
                 pass
             self._refresh_daily_dashboard()
             self._refresh_daily_plan_page()
+            self.root.after(350, self._handle_daily_prompts)
 
         def save_plan() -> None:
             goals = _lines(tasks_box.get("1.0", "end"))
@@ -1102,6 +1106,127 @@ class StudyLockDesktopApp:
         ).pack(side="right")
 
         win.protocol("WM_DELETE_WINDOW", skip_plan)
+        win.lift()
+        win.focus_force()
+
+    def _open_weekly_schedule_setup(self) -> None:
+        if self._daily_modal_open:
+            return
+        schedule = get_weekly_schedule()
+        self._daily_modal_open = True
+        win = ctk.CTkToplevel(self.root)
+        win.title("StudyLock · Weekly study routine")
+        win.geometry("690x610")
+        win.minsize(600, 520)
+        win.configure(fg_color=APP_BG)
+        win.transient(self.root)
+        win.grab_set()
+        body = ctk.CTkFrame(win, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=26, pady=22)
+        ctk.CTkLabel(body, text="YOUR WEEKLY RHYTHM", text_color=GOLD, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        ctk.CTkLabel(
+            body,
+            text="When do you usually study?",
+            text_color=TEXT,
+            font=("Segoe UI", 23, "bold"),
+        ).pack(anchor="w", pady=(6, 5))
+        ctk.CTkLabel(
+            body,
+            text="Choose your usual study days and a time window. StudyLock will remind you to plan and review; it will never start a focus session automatically.",
+            text_color=MUTED,
+            font=("Segoe UI", 10),
+            wraplength=620,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 14))
+
+        enabled = tk.BooleanVar(value=True)
+        ctk.CTkSwitch(
+            body,
+            text="Enable weekly start and end-of-day reminders",
+            variable=enabled,
+            onvalue=True,
+            offvalue=False,
+            text_color=TEXT,
+            progress_color=SAGE_DARK,
+            button_color=SAGE,
+            font=("Segoe UI", 10, "bold"),
+        ).pack(anchor="w", pady=(0, 12))
+
+        ctk.CTkLabel(body, text="STUDY DAYS", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(2, 5))
+        days_host = ctk.CTkFrame(body, fg_color="transparent")
+        days_host.pack(fill="x")
+        days: dict[int, tk.BooleanVar] = {}
+        saved_days = set(schedule.get("days", []))
+        for index, day_name in enumerate(DAY_NAMES):
+            var = tk.BooleanVar(value=index in saved_days)
+            days[index] = var
+            ctk.CTkCheckBox(
+                days_host,
+                text=day_name[:3],
+                variable=var,
+                text_color=TEXT,
+                fg_color=SAGE_DARK,
+                hover_color="#2A4934",
+                font=("Segoe UI", 10, "bold"),
+            ).grid(row=index // 4, column=index % 4, sticky="w", padx=(0, 16), pady=6)
+
+        times = ctk.CTkFrame(body, fg_color="transparent")
+        times.pack(fill="x", pady=(12, 0))
+        start_frame = ctk.CTkFrame(times, fg_color="transparent")
+        start_frame.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        end_frame = ctk.CTkFrame(times, fg_color="transparent")
+        end_frame.pack(side="left", fill="x", expand=True)
+        start_entry = ctk.CTkEntry(start_frame, height=38, fg_color=INPUT, border_color=BORDER, text_color=TEXT)
+        start_entry.pack(fill="x")
+        start_entry.insert(0, schedule["start_time"])
+        ctk.CTkLabel(start_frame, text="START TIME (24-HOUR)", text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(4, 0))
+        end_entry = ctk.CTkEntry(end_frame, height=38, fg_color=INPUT, border_color=BORDER, text_color=TEXT)
+        end_entry.pack(fill="x")
+        end_entry.insert(0, schedule["end_time"])
+        ctk.CTkLabel(end_frame, text="END TIME (24-HOUR)", text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(4, 0))
+
+        status = ctk.CTkLabel(body, text="", text_color=GOLD, font=("Segoe UI", 9))
+        status.pack(anchor="w", pady=(10, 0))
+
+        def close_setup() -> None:
+            self._daily_modal_open = False
+            try:
+                win.grab_release()
+                win.destroy()
+            except tk.TclError:
+                pass
+            self._refresh_daily_dashboard()
+            self._refresh_daily_plan_page()
+            self.root.after(350, self._handle_daily_prompts)
+
+        def save_setup() -> None:
+            try:
+                save_weekly_schedule(
+                    enabled=bool(enabled.get()),
+                    days=[index for index, value in days.items() if value.get()],
+                    start_time=start_entry.get().strip(),
+                    end_time=end_entry.get().strip(),
+                )
+                close_setup()
+            except ValueError as exc:
+                status.configure(text=str(exc))
+
+        def skip_setup() -> None:
+            mark_weekly_schedule_prompted()
+            close_setup()
+
+        actions = ctk.CTkFrame(body, fg_color="transparent")
+        actions.pack(fill="x", pady=(15, 0))
+        ctk.CTkButton(
+            actions, text="Skip for now", height=40, fg_color=INPUT,
+            hover_color=SURFACE_2, text_color=MUTED, command=skip_setup,
+        ).pack(side="left")
+        ctk.CTkButton(
+            actions, text="Save weekly routine", height=40, fg_color=SAGE,
+            hover_color="#8DB58F", text_color="#0B140E", font=("Segoe UI", 10, "bold"),
+            command=save_setup,
+        ).pack(side="right")
+        win.protocol("WM_DELETE_WINDOW", skip_setup)
         win.lift()
         win.focus_force()
 
