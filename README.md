@@ -18,6 +18,7 @@ StudyLock is a Windows desktop application for starting structured focus session
 - **Focus** — configure recall checkpoints, recovery breaks, audio and an if-then plan.
 - **Websites & apps** — maintain a study allowlist and blocked sites, keywords and Windows processes.
 - **Phone companion** — pair with the QR browser view or use the separate Android APK.
+- **Statistics** — view weekly focus minutes, completed blocks and recent early exits.
 - **Protection** — manage hosts-file, DNS and proxy layers.
 
 The desktop interface uses the supplied StudyLock logo and a dark forest / sage / warm gold visual theme. Preferences are saved locally.
@@ -78,7 +79,7 @@ A browser tab cannot take control of the phone operating system. On Android, app
 - QR phone timer sync, pause-on-breach and optional legacy ADB bridge.
 - Focus sound presets, if-then plan, personal stake and an urge gate.
 - Parking Lot for distracting thoughts, Active Recall checkpoint, session history and recovery breaks.
-- Break Arena with 12 short games, plus consolidation rest and guided meditation.
+- Break Arena with 14 games, including Minesweeper and Word Sprint, plus consolidation rest and guided meditation.
 - Session persistence and sign-in resume.
 
 ## What the protection layers can and cannot do
