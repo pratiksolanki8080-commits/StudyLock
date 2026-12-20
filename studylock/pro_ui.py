@@ -254,7 +254,7 @@ class StudyLockDesktopApp:
             ctk.CTkLabel(tile, text=title, text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=14, pady=(13, 3))
             value_label = ctk.CTkLabel(tile, text=value, text_color=TEXT, font=("Segoe UI", 19, "bold"))
             value_label.pack(anchor="w", padx=14)
-            if title == "DEFAULT MODE":
+            if title == "ACTIVE PROFILE":
                 self.profile_metric = value_label
             ctk.CTkLabel(tile, text=subtitle, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(2, 13))
 
