@@ -49,6 +49,71 @@ class ProtectedBreakTests(unittest.TestCase):
         with patch("studylock.overlay.time.time", return_value=1000.0):
             self.assertEqual(overlay._elapsed(), 600.0)
 
+    def test_countdown_starts_short_rest_when_focus_reaches_configured_interval(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay._finished = False
+        overlay._warmup_prompt_open = False
+        overlay._break_active = False
+        overlay._tick_n = 0
+        overlay._last_tick_unix = 100.0
+        overlay.mode = "countdown"
+        overlay.is_warmup = False
+        overlay.break_interval_seconds = 30 * 60
+        overlay.break_duration_seconds = 5 * 60
+        overlay._next_break_elapsed = 30 * 60
+        overlay.final_break_seconds = 8 * 60
+        overlay._sync_phone_state = MagicMock(return_value=False)
+        overlay._remaining = MagicMock(return_value=30 * 60)
+        overlay._elapsed = MagicMock(return_value=30 * 60)
+        overlay._start_protected_break = MagicMock()
+
+        with patch("studylock.overlay.time.time", return_value=1900.0):
+            overlay._tick()
+
+        overlay._start_protected_break.assert_called_once_with(5, final=False)
+
+    def test_disabled_short_rest_schedule_does_not_trigger(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay._finished = False
+        overlay._warmup_prompt_open = False
+        overlay._break_active = False
+        overlay._tick_n = 0
+        overlay._last_tick_unix = 100.0
+        overlay.mode = "countdown"
+        overlay.is_warmup = False
+        overlay.break_interval_seconds = 0
+        overlay.break_duration_seconds = 5 * 60
+        overlay._next_break_elapsed = 0
+        overlay.final_break_seconds = 8 * 60
+        overlay._sync_phone_state = MagicMock(return_value=False)
+        overlay._remaining = MagicMock(return_value=30 * 60)
+        overlay._elapsed = MagicMock(return_value=30 * 60)
+        overlay._start_protected_break = MagicMock()
+
+        with patch("studylock.overlay.time.time", return_value=1900.0):
+            overlay._tick()
+
+        overlay._start_protected_break.assert_not_called()
+
+    def test_parking_thought_saves_without_dismissing_the_parking_window(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay.parking_lot = []
+        overlay.phone_lock = None
+        overlay.park_btn = MagicMock()
+        overlay._park_status_lbl = MagicMock()
+        overlay._refresh_parking_items = MagicMock()
+        overlay._show_nudge = MagicMock()
+
+        with patch("studylock.overlay.save_parking_lot") as save:
+            saved = overlay._save_parking_thought("  review eigenvalues  ")
+
+        self.assertTrue(saved)
+        self.assertEqual(overlay.parking_lot, ["review eigenvalues"])
+        save.assert_called_once_with(["review eigenvalues"])
+        overlay._refresh_parking_items.assert_called_once_with()
+        overlay._park_status_lbl.config.assert_called_once()
+        overlay._show_nudge.assert_called_once_with("Thought parked — back to your task.")
+
     def test_rest_start_places_an_opaque_fullscreen_shield_over_focus_controls(self) -> None:
         overlay = self.make_overlay()
         overlay._break_active = False
