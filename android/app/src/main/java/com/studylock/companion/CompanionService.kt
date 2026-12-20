@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -99,6 +100,8 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
             registerReceiver(receiver, filter)
         }
         receiverRegistered = true
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        screenOff = !power.isInteractive
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
@@ -227,7 +230,9 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
             if (resumed) found = event.packageName ?: found
             if (paused && event.packageName == found) found = ""
         }
-        if (found.isNotBlank()) lastForeground = found
+        // Persist the empty state too: otherwise a stale app name can remain marked
+        // foreground after its Activity_PAUSED event has already been consumed.
+        lastForeground = found
         return found
     }
 
@@ -242,8 +247,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
 
     private fun isSystemPackage(pkg: String): Boolean {
         val systemPackages = setOf(
-            "com.android.systemui", "com.android.settings", "com.android.launcher3",
-            "com.google.android.apps.nexuslauncher", "com.android.permissioncontroller",
+            "com.android.systemui", "com.android.permissioncontroller",
             "com.google.android.permissioncontroller", "com.android.packageinstaller",
             "com.google.android.packageinstaller", "com.android.dialer", "com.google.android.dialer",
             "com.android.phone", "com.android.incallui", "com.android.emergency",
@@ -298,8 +302,8 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                 2 -> 0.68f
                 else -> 0.88f
             }
-            val phraseOne = currentConfig.optString("phrase_one", "He is cheating.").ifBlank { "He is cheating." }
-            val phraseTwo = currentConfig.optString("phrase_two", "He is cheating with his future.").ifBlank { "He is cheating with his future." }
+            val phraseOne = currentConfig.optString("phrase_one", "he is cheating.").ifBlank { "He is cheating." }
+            val phraseTwo = currentConfig.optString("phrase_two", "he is cheating with his future.").ifBlank { "He is cheating with his future." }
             if (enabled("voice_alarm", true) && ttsReady) {
                 val phrase = if (alarmStep % 2 == 0) phraseOne else phraseTwo
                 val args = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
