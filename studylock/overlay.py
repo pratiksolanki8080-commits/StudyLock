@@ -1208,7 +1208,7 @@ class StudyOverlay:
             rest_min = 12
         else:
             rest_min = 15
-        self._finish(held=True, computed_break_minutes=rest_min)
+        self._start_protected_break(rest_min, final=True)
 
     def _block_keys(self) -> None:
         for seq in ("<Alt-F4>", "<Control-Escape>", "<Escape>"):
@@ -1513,10 +1513,16 @@ class StudyOverlay:
                         self._show_nudge(f"Blocked keyword detected ('{kw}') — returning to focus.")
                         break
 
-            if self._in_pill_mode and self.allowed_apps and HAS_PSUTIL and pid:
+            if self.allowed_apps and HAS_PSUTIL and pid:
                 try:
                     pname = psutil.Process(pid).name()
-                    if not self._is_allowed_proc(pname):
+                    norm = self._normalize(pname)
+                    rest_music_allowed = (
+                        self._break_active
+                        and norm in REST_ALLOWED_PROCESSES
+                        and norm not in self.blocked_apps
+                    )
+                    if not self._is_allowed_proc(pname) and not rest_music_allowed:
                         _minimize_hwnd(hwnd)
                         self._show_nudge(f"App not on allow list: {pname}")
                 except Exception:
@@ -1547,7 +1553,10 @@ class StudyOverlay:
                 self.urge_count += 1
                 play_once("bowl")
 
-        if timer_frozen:
+        if self._break_active:
+            timer_frozen = True
+
+        if timer_frozen and not self._break_active:
             if self.mode == "flowtime":
                 self.start_unix += dt
             else:
@@ -1556,9 +1565,12 @@ class StudyOverlay:
         # Persist on pause/resume edges and every 5 seconds while paused so --resume
         # does not discard a long phone-breach pause after a PC restart.
         should_persist_timer = (
-            timer_frozen != self._was_timer_frozen
-            or paired != self._was_phone_paired
-            or (timer_frozen and self._tick_n % 10 == 0)
+            not self._break_active
+            and (
+                timer_frozen != self._was_timer_frozen
+                or paired != self._was_phone_paired
+                or (timer_frozen and self._tick_n % 10 == 0)
+            )
         )
         if should_persist_timer and self.on_timer_sync is not None:
             try:
@@ -1618,6 +1630,10 @@ class StudyOverlay:
     def _tick(self) -> None:
         if self._finished or self._warmup_prompt_open:
             return
+        if self._break_active:
+            self._tick_n += 1
+            self._tick_protected_break()
+            return
         self._tick_n += 1
         now = time.time()
         dt = max(0.0, now - self._last_tick_unix)
@@ -1632,13 +1648,39 @@ class StudyOverlay:
             done = min(1.0, (elapsed % 3600.0) / 3600.0)
             suffix = " (PAUSED)" if frozen else ""
             self.progress_lbl.config(text=f"Flowing · {int(elapsed // 60)} min studied so far{suffix}")
+            if (
+                not frozen
+                and self.break_interval_seconds > 0
+                and elapsed >= self._next_break_elapsed
+            ):
+                self._start_protected_break(
+                    max(1, int(round(self.break_duration_seconds / 60.0))),
+                    final=False,
+                )
+                return
         else:
             left = self._remaining()
             if left <= 0 and not frozen:
                 if self.is_warmup:
                     self._open_warmup_prompt()
                     return
-                self._finish(held=True)
+                if self.final_break_seconds > 0:
+                    self._start_protected_break(
+                        max(1, int(round(self.final_break_seconds / 60.0))),
+                        final=True,
+                    )
+                else:
+                    self._finish(held=True)
+                return
+            if (
+                not frozen
+                and self.break_interval_seconds > 0
+                and self._elapsed() >= self._next_break_elapsed
+            ):
+                self._start_protected_break(
+                    max(1, int(round(self.break_duration_seconds / 60.0))),
+                    final=False,
+                )
                 return
             disp = self._fmt(left)
             short_disp = self._fmt_short(left)
@@ -1670,11 +1712,8 @@ class StudyOverlay:
             except Exception:
                 pass
 
-        if not self._in_pill_mode and self._tick_n % 6 == 0:
-            try:
-                self.root.attributes("-topmost", True)
-            except Exception:
-                pass
+        if self._tick_n % 6 == 0:
+            self._ensure_fullscreen()
 
         self.root.after(500, self._tick)
 
@@ -1737,5 +1776,8 @@ class StudyOverlay:
         threading.Thread(target=self._watch_loop, daemon=True).start()
         if self.require_phone_lock and self.phone_lock is not None:
             self.root.after(250, self._open_phone_qr_card)
+        self.root.after(0, self._ensure_fullscreen)
+        self.root.after(250, self._ensure_fullscreen)
+        self.root.after(1000, self._ensure_fullscreen)
         self._tick()
         self.root.mainloop()
