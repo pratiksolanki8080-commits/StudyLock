@@ -217,7 +217,13 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                         getSharedPreferences("studylock", MODE_PRIVATE).getBoolean("app_visible", false)
                     }
 
-                    if (foreground.isNotBlank() && foreground != packageName && !isSystemPackage(foreground)) {
+                    if (appVisible || foreground == packageName) {
+                        // Prefer the Activity lifecycle signal: Usage Access may be absent
+                        // or revoked while lastForeground still contains a stale app package.
+                        setReturnRequired(false)
+                        lastReportedExternal = ""
+                        handler.post { stopAlarm() }
+                    } else if (foreground.isNotBlank() && foreground != packageName && !isSystemPackage(foreground)) {
                         if (enabled("app_switch_alarm", true)) {
                             setReturnRequired(true)
                             if (foreground != lastReportedExternal) {
@@ -226,12 +232,6 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                                 handler.post { triggerAlarm() }
                             }
                         }
-                    } else if (appVisible || foreground == packageName) {
-                        // When Usage Access is unavailable, appVisible is sourced from
-                        // MainActivity lifecycle preferences. It must also clear pickup alarms.
-                        setReturnRequired(false)
-                        lastReportedExternal = ""
-                        handler.post { stopAlarm() }
                     }
 
                     // The screen may be off during normal focus standby. Keep that state
