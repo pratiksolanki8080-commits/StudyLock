@@ -85,7 +85,12 @@ def install_startup() -> None:
     """Install elevated Task Scheduler resume task (falls back to Startup .bat if non-admin)."""
     exe = sys.executable
     script = str(Path(__file__).resolve().parent.parent / "studylock.py")
-    tr = f'"{exe}" "{script}" --resume'
+    if getattr(sys, "frozen", False):
+        tr = f'"{exe}" --resume'
+        fallback_line = f'@echo off\\r\\n"{exe}" --resume\\r\\n'
+    else:
+        tr = f'"{exe}" "{script}" --resume'
+        fallback_line = f'@echo off\\r\\n"{exe}" "{script}" --resume\\r\\n'
     try:
         p = subprocess.run(
             [
