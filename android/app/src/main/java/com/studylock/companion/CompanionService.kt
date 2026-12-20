@@ -72,7 +72,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     val recentPickup = System.currentTimeMillis() - lastMotionAt < 2600L
                     screenOff = false
                     if (recentPickup && enabled("pickup_alarm", true)) {
-                        returnRequired = true
+                        setReturnRequired(true)
                         triggerAlarm()
                         reportBreach("Phone picked up")
                     }
@@ -104,6 +104,8 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
         receiverRegistered = true
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         screenOff = !power.isInteractive
+        returnRequired = getSharedPreferences("studylock", MODE_PRIVATE)
+            .getBoolean("return_required", false)
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
@@ -199,14 +201,14 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     }
 
                     if (foreground.isNotBlank() && foreground != packageName && !isSystemPackage(foreground)) {
-                        returnRequired = true
+                        setReturnRequired(true)
                         if (foreground != lastReportedExternal && enabled("app_switch_alarm", true)) {
                             lastReportedExternal = foreground
                             reportBreach("Another app opened: $foreground")
                             handler.post { triggerAlarm() }
                         }
                     } else if (foreground == packageName) {
-                        returnRequired = false
+                        setReturnRequired(false)
                         lastReportedExternal = ""
                         handler.post { stopAlarm() }
                     }
@@ -293,6 +295,13 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun setReturnRequired(required: Boolean) {
+        returnRequired = required
+        getSharedPreferences("studylock", MODE_PRIVATE).edit()
+            .putBoolean("return_required", required)
+            .apply()
+    }
 
     private fun enabled(key: String, default: Boolean): Boolean =
         currentConfig.optBoolean(key, default) && currentConfig.optBoolean("enabled", true)
