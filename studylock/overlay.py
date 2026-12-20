@@ -1199,7 +1199,7 @@ class StudyOverlay:
         ).pack(pady=(12, 0))
 
     def _finish_flowtime(self) -> None:
-        elapsed_min = max(1, int((time.time() - self.start_unix) // 60))
+        elapsed_min = max(1, int(self._elapsed() // 60))
         if elapsed_min < 25:
             rest_min = 5
         elif elapsed_min < 50:
@@ -1234,6 +1234,10 @@ class StudyOverlay:
         return max(0.0, self.end_unix - time.time())
 
     def _elapsed(self) -> float:
+        if self.mode == "countdown":
+            # Countdown progress is derived from remaining focus time. This excludes
+            # both protected rests and phone-breach pauses (which extend end_unix).
+            return max(0.0, min(self.total, self.total - self._remaining()))
         return max(0.0, time.time() - self.start_unix - self._paused_break_seconds)
 
     def _ensure_fullscreen(self) -> None:
@@ -1402,8 +1406,9 @@ class StudyOverlay:
         now = time.time()
         duration = max(0.0, now - self._break_started_unix)
         final_break = self._break_final
+        was_spotify_native = self._break_spotify_native
         spotify_confirmed = False
-        if self._break_spotify_native:
+        if was_spotify_native:
             spotify_confirmed = pause_spotify_media()
         self._break_spotify_native = False
         stop_sounds()
@@ -1445,7 +1450,7 @@ class StudyOverlay:
 
         self._next_break_elapsed += self.break_interval_seconds
         self._last_tick_unix = now
-        if self._break_spotify_native and not spotify_confirmed:
+        if was_spotify_native and not spotify_confirmed:
             self._show_nudge("Windows did not confirm Spotify was paused.")
         self.root.after(100, self._tick)
 
