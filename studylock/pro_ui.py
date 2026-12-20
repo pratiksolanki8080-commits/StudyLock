@@ -17,6 +17,21 @@ from studylock.adult_blocklist import ADULT_DOMAINS
 from studylock.network import DEFAULT_VPN_PROCESSES, SAFESEARCH_HOST_LINES
 from studylock.overlay import hash_pw
 from studylock.session import load_review_queue, load_stats, record_review_result
+from studylock.daily_plan import (
+    DAY_NAMES,
+    add_daily_goal,
+    daily_summary,
+    get_daily_plan,
+    get_weekly_schedule,
+    mark_daily_checkin_skipped,
+    record_daily_session,
+    reminder_due,
+    save_daily_goals,
+    save_day_review,
+    save_weekly_schedule,
+    set_goal_completed,
+    weekly_summary,
+)
 from studylock.sounds import AUDIO_PRESETS
 
 APP_BG = "#0A100D"
@@ -125,6 +140,11 @@ class StudyLockDesktopApp:
         self._pages: dict[str, ctk.CTkScrollableFrame] = {}
         self._tray_icon: object | None = None
         self._tray_unavailable = False
+        self._daily_modal_open = False
+        self._daily_goal_host = None
+        self._daily_progress_label = None
+        self._daily_metric_labels: dict[str, ctk.CTkLabel] = {}
+        self._daily_task_widgets: dict[str, tuple[tk.BooleanVar, ctk.CTkCheckBox]] = {}
 
         self._build_sidebar()
         self._build_workspace()
@@ -132,6 +152,8 @@ class StudyLockDesktopApp:
         self.show_page("Home")
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         self.root.after(250, self._start_tray_icon)
+        self.root.after(700, self._handle_daily_prompts)
+        self.root.after(60_000, self._poll_daily_schedule)
 
     def _var(self, key: str, default):
         if key not in self._vars:
@@ -167,6 +189,7 @@ class StudyLockDesktopApp:
         ctk.CTkLabel(side, text="WORKSPACE", text_color="#718176", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=22, pady=(18, 8))
         for name, glyph, subtitle in [
             ("Home", "◈", "Overview"),
+            ("Daily plan", "☑", "Goals & accountability"),
             ("Focus", "◷", "Session setup"),
             ("Review plan", "✦", "Spaced recall"),
             ("Websites & apps", "⌘", "Distraction rules"),
@@ -324,6 +347,8 @@ class StudyLockDesktopApp:
                 self.profile_metric = value_label
             ctk.CTkLabel(tile, text=subtitle, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(2, 13))
 
+        self._build_daily_home_card(home)
+
         focus = self._card(
             home,
             "Set your timer",
@@ -439,6 +464,8 @@ class StudyLockDesktopApp:
         adb = self._card(phone, "Optional ADB bridge", "For users who already have Android debugging enabled. Not required for the native APK.")
         self._switch(adb, "enable_adb_block", "Enable legacy ADB app blocking", False)
         self._entry(adb, "adb_wireless_addr", "WIRELESS ADB IP:PORT (LEAVE BLANK FOR USB)", "")
+
+        self._build_daily_plan_page()
 
         review_page = self._new_page("Review plan")
         intro = self._card(
@@ -658,6 +685,7 @@ class StudyLockDesktopApp:
     def show_page(self, name: str) -> None:
         self.page_title.configure(text={
             "Home": "Good to see you.",
+            "Daily plan": "Make today count.",
             "Focus": "Shape your session.",
             "Review plan": "Make yesterday's learning stick.",
             "Websites & apps": "Choose what stays out.",
@@ -667,6 +695,7 @@ class StudyLockDesktopApp:
         }.get(name, name))
         self.page_subtitle.configure(text={
             "Home": "Make the next block count.",
+            "Daily plan": "Set realistic priorities, check them off, and review the day.",
             "Focus": "Small goals. Clear finish lines. A deliberate recovery break.",
             "Review plan": "Short retrieval checks, spaced over time, instead of rereading everything.",
             "Websites & apps": "Build a study allowlist and remove the usual rabbit holes.",
