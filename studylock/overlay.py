@@ -991,11 +991,7 @@ class StudyOverlay:
         self._pill_time_lbl = None
         self._pill_audio_btn = None
         self._pill_phone_lbl = None
-        self.root.deiconify()
-        self.root.attributes("-fullscreen", True)
-        self.root.attributes("-topmost", True)
-        self.root.lift()
-        self.root.focus_force()
+        self._restore_focus_window(take_focus=True)
 
     def _open_urge_gate(self) -> None:
         """90-second calm urge-surfing gate + neutral relapse tagging (zero native popups)."""
@@ -1225,7 +1221,10 @@ class StudyOverlay:
             self.is_warmup = False
             self.end_unix = time.time() + extra_min * 60
             self.total = max(1.0, self.end_unix - self.start_unix)
-            self.mode_badge.config(text="● DEEP FOCUS")
+            if self.break_interval_seconds > 0:
+                self._next_break_elapsed = self._elapsed() + self.break_interval_seconds
+            self.mode_badge.config(text="● DEEP FOCUS  ·  SESSION ACTIVE")
+            self._update_break_hint()
             if self.phone_lock is not None:
                 self.phone_lock.update_session(end_unix=self.end_unix, mode="countdown")
             if self.on_extend:
@@ -1243,7 +1242,10 @@ class StudyOverlay:
             self.is_warmup = False
             self.mode = "flowtime"
             self.end_unix = time.time() + 12 * 3600
-            self.mode_badge.config(text="● FLOWTIME")
+            if self.break_interval_seconds > 0:
+                self._next_break_elapsed = self._elapsed() + self.break_interval_seconds
+            self.mode_badge.config(text="● FLOWTIME  ·  SESSION ACTIVE")
+            self._update_break_hint()
             if self.phone_lock is not None:
                 self.phone_lock.update_session(end_unix=self.end_unix, mode="flowtime")
             if self.on_extend:
@@ -1351,14 +1353,65 @@ class StudyOverlay:
             return max(0.0, min(self.total, self.total - self._remaining()))
         return max(0.0, time.time() - self.start_unix - self._paused_break_seconds)
 
-    def _on_root_focus_in(self, _event=None) -> None:
-        park_window = getattr(self, "_park_win", None)
+    def _maximize_focus_window(self) -> None:
+        if getattr(self, "_finished", False):
+            return
         try:
-            if park_window is not None and park_window.winfo_exists():
+            if self.root.state() in ("iconic", "withdrawn"):
                 return
+            self.root.state("zoomed")
         except tk.TclError:
             pass
-        self._ensure_fullscreen()
+
+    def _restore_focus_window(self, take_focus: bool = True) -> None:
+        if getattr(self, "_finished", False):
+            return
+        try:
+            self.root.deiconify()
+            self.root.state("zoomed")
+            self.root.lift()
+            if take_focus:
+                self.root.focus_force()
+            self._hidden_to_tray = False
+            self._iconify_queued = False
+        except tk.TclError:
+            pass
+
+    def _hide_iconified_focus_window(self) -> None:
+        self._iconify_queued = False
+        try:
+            if self.root.state() != "iconic" or self._finished:
+                return
+            self._start_tray_icon()
+            if self._tray_icon is not None:
+                self._hidden_to_tray = True
+                self.root.withdraw()
+        except tk.TclError:
+            pass
+
+    def _on_focus_window_unmap(self, event=None) -> None:
+        try:
+            if event is not None and event.widget is not self.root:
+                return
+            if self.root.state() == "iconic" and not self._iconify_queued:
+                self._iconify_queued = True
+                self.root.after_idle(self._hide_iconified_focus_window)
+        except tk.TclError:
+            pass
+
+    def _minimize_to_tray(self) -> None:
+        if getattr(self, "_finished", False):
+            return
+        self._start_tray_icon()
+        if self._tray_icon is not None:
+            self._hidden_to_tray = True
+            self.root.withdraw()
+            return
+        self._hidden_to_tray = False
+        try:
+            self.root.iconify()
+        except tk.TclError:
+            pass
 
     def _update_break_hint(self, frozen: bool = False) -> None:
         hint = getattr(self, "break_hint_lbl", None)
@@ -1385,19 +1438,6 @@ class StudyOverlay:
         except tk.TclError:
             pass
 
-    def _ensure_fullscreen(self, take_focus: bool = False) -> None:
-        if getattr(self, "_finished", False) or getattr(self, "_in_pill_mode", False):
-            return
-        try:
-            self.root.deiconify()
-            self.root.attributes("-fullscreen", True)
-            self.root.attributes("-topmost", True)
-            if take_focus:
-                self.root.lift()
-                self.root.focus_force()
-        except tk.TclError:
-            pass
-
     def _start_protected_break(self, duration_minutes: int, *, final: bool) -> None:
         if self._finished or self._break_active:
             return
@@ -1410,6 +1450,13 @@ class StudyOverlay:
         self._break_saved_elapsed = self._elapsed()
         self._break_saved_remaining = self._remaining()
         self._break_spotify_native = False
+        try:
+            self._break_resume_to_tray = bool(
+                self._hidden_to_tray or self.root.state() in ("iconic", "withdrawn")
+            )
+        except tk.TclError:
+            self._break_resume_to_tray = bool(self._hidden_to_tray)
+        self._restore_focus_window(take_focus=True)
 
         if self.on_break_state is not None:
             try:
@@ -1529,16 +1576,11 @@ class StudyOverlay:
         ).pack(pady=(17, 0))
 
         self._last_tick_unix = now
-        self._ensure_fullscreen()
         self.root.after(0, self._tick)
 
     def _open_break_spotify(self) -> None:
-        # Drop the overlay's topmost flag before asking Windows to foreground
-        # Spotify; otherwise the fullscreen shield can cover the player window.
-        try:
-            self.root.attributes("-topmost", False)
-        except tk.TclError:
-            pass
+        # The focus window is not topmost, so Spotify can come forward while
+        # the protected-rest panel remains behind it.
         result = launch_spotify()
         self._break_spotify_native = result == "desktop"
         if self._break_status_lbl is None:
@@ -1558,7 +1600,7 @@ class StudyOverlay:
                 text="Spotify could not be opened. Check its installation or your default browser.",
                 fg=DANGER,
             )
-            self._ensure_fullscreen(take_focus=True)
+            self._restore_focus_window(take_focus=True)
             return
 
         # The shield remains active behind Spotify; app/site guards remain active.
@@ -1608,7 +1650,9 @@ class StudyOverlay:
             except Exception:
                 pass
 
-        self._ensure_fullscreen(take_focus=True)
+        resume_to_tray = bool(self._break_resume_to_tray)
+        self._break_resume_to_tray = False
+        self._restore_focus_window(take_focus=True)
 
         if final_break:
             self._finish(held=True, computed_break_minutes=max(1, int(round(duration / 60.0))))
@@ -1619,6 +1663,8 @@ class StudyOverlay:
         if was_spotify_native and not spotify_confirmed:
             self._show_nudge("Windows did not confirm Spotify was paused.")
         self.root.after(100, self._tick)
+        if resume_to_tray:
+            self.root.after(250, self._minimize_to_tray)
 
     def _tick_protected_break(self) -> None:
         now = time.time()
@@ -1885,9 +1931,7 @@ class StudyOverlay:
             except Exception:
                 pass
 
-        if self._tick_n % 6 == 0:
-            self._ensure_fullscreen()
-
+        # Window visibility is controlled by the user, not by timer ticks.
         self.root.after(500, self._tick)
 
     def _finish(
@@ -1955,7 +1999,7 @@ class StudyOverlay:
 
     def _tray_show(self, _icon=None, _item=None) -> None:
         try:
-            self.root.after(0, self._ensure_fullscreen, True)
+            self.root.after(0, self._restore_focus_window, True)
         except tk.TclError:
             pass
 
@@ -1995,9 +2039,8 @@ class StudyOverlay:
         threading.Thread(target=self._watch_loop, daemon=True).start()
         if self.require_phone_lock and self.phone_lock is not None:
             self.root.after(250, self._open_phone_qr_card)
-        self.root.after(0, self._ensure_fullscreen)
-        self.root.after(250, self._ensure_fullscreen)
-        self.root.after(1000, self._ensure_fullscreen)
+        self.root.after(0, self._maximize_focus_window)
+        self.root.after(200, self._maximize_focus_window)
         self.root.after(350, self._start_tray_icon)
         self._tick()
         self.root.mainloop()
