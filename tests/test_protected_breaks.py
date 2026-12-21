@@ -28,6 +28,11 @@ class ProtectedBreakTests(unittest.TestCase):
         overlay.on_break_state = MagicMock()
         overlay.phone_lock = None
         overlay.root = MagicMock()
+        overlay.root.state.return_value = "normal"
+        overlay._hidden_to_tray = False
+        overlay._break_resume_to_tray = False
+        overlay._restore_focus_window = MagicMock()
+        overlay._minimize_to_tray = MagicMock()
         overlay._show_nudge = MagicMock()
         return overlay
 
@@ -126,7 +131,7 @@ class ProtectedBreakTests(unittest.TestCase):
         overlay._break_active = False
         overlay._elapsed = MagicMock(return_value=1800.0)
         overlay._remaining = MagicMock(return_value=1800.0)
-        overlay._ensure_fullscreen = MagicMock()
+        overlay._restore_focus_window = MagicMock()
         overlay._tick = MagicMock()
         shield, card, actions = MagicMock(), MagicMock(), MagicMock()
 
@@ -141,7 +146,73 @@ class ProtectedBreakTests(unittest.TestCase):
         self.assertTrue(overlay._break_active)
         self.assertEqual(overlay._break_end_unix, 2300.0)
         overlay.on_break_state.assert_called_once_with(True)
-        overlay._ensure_fullscreen.assert_called_once_with()
+        overlay._restore_focus_window.assert_called_once_with(take_focus=True)
+
+    def test_focus_window_minimize_button_hides_it_to_tray_without_stopping_session(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay._finished = False
+        overlay._tray_icon = MagicMock()
+        overlay._start_tray_icon = MagicMock()
+        overlay._hidden_to_tray = False
+        overlay.root = MagicMock()
+
+        overlay._minimize_to_tray()
+
+        self.assertTrue(overlay._hidden_to_tray)
+        overlay.root.withdraw.assert_called_once_with()
+        overlay.root.iconify.assert_not_called()
+        self.assertFalse(overlay._finished)
+
+    def test_focus_window_restores_from_tray_as_normal_maximized_window(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay._finished = False
+        overlay._hidden_to_tray = True
+        overlay._iconify_queued = False
+        overlay.root = MagicMock()
+
+        overlay._restore_focus_window(take_focus=True)
+
+        overlay.root.deiconify.assert_called_once_with()
+        overlay.root.state.assert_called_once_with("zoomed")
+        overlay.root.lift.assert_called_once_with()
+        overlay.root.focus_force.assert_called_once_with()
+        self.assertFalse(overlay._hidden_to_tray)
+
+    def test_native_window_minimize_is_forwarded_to_tray_when_available(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay._finished = False
+        overlay._iconify_queued = False
+        overlay.root = MagicMock()
+        overlay.root.state.return_value = "iconic"
+
+        overlay._on_focus_window_unmap(MagicMock(widget=overlay.root))
+
+        self.assertTrue(overlay._iconify_queued)
+        overlay.root.after_idle.assert_called_once_with(overlay._hide_iconified_focus_window)
+
+    def test_warmup_does_not_show_a_misleading_30_minute_break_countdown(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay.is_warmup = True
+        overlay.schedule_short_breaks = True
+        overlay.break_interval_seconds = 1800
+        overlay.break_duration_seconds = 300
+        overlay.break_hint_lbl = MagicMock()
+
+        overlay._update_break_hint()
+
+        shown = overlay.break_hint_lbl.config.call_args.kwargs["text"]
+        self.assertIn("after you finish warm-up", shown)
+        self.assertNotIn("NEXT PROTECTED REST IN 30", shown)
+
+    def test_hidden_session_returns_to_tray_after_its_short_rest(self) -> None:
+        overlay = self.make_overlay()
+        overlay._break_resume_to_tray = True
+
+        with patch("studylock.overlay.stop_sounds"):
+            with patch("studylock.overlay.time.time", return_value=200.0):
+                overlay._end_protected_break()
+
+        self.assertIn(((250, overlay._minimize_to_tray), {}), overlay.root.after.call_args_list)
 
     @patch("studylock.overlay.stop_sounds")
     @patch("studylock.overlay.pause_spotify_media", return_value=True)
