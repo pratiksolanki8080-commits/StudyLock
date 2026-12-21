@@ -1,8 +1,17 @@
+import importlib.util
+import sys
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-import studylock
+_spec = importlib.util.spec_from_file_location(
+    "studylock_app_under_test", Path(__file__).resolve().parents[1] / "studylock.py"
+)
+assert _spec is not None and _spec.loader is not None
+studylock_app = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = studylock_app
+_spec.loader.exec_module(studylock_app)
 
 
 class StartupRecoveryTests(unittest.TestCase):
@@ -27,10 +36,10 @@ class StartupRecoveryTests(unittest.TestCase):
             "parking_lot": [],
         }
 
-        with patch.object(studylock, "StudyOverlay", side_effect=RuntimeError("UI failed")):
-            with patch.object(studylock, "unlock_cleanup") as cleanup:
-                with patch.object(studylock.messagebox, "showerror") as show_error:
-                    studylock.start_lock_session(session, network_preapplied=True)
+        with patch.object(studylock_app, "StudyOverlay", side_effect=RuntimeError("UI failed")):
+            with patch.object(studylock_app, "unlock_cleanup") as cleanup:
+                with patch.object(studylock_app.messagebox, "showerror") as show_error:
+                    studylock_app.start_lock_session(session, network_preapplied=True)
 
         cleanup.assert_called_once_with(held=False, parking_lot=[])
         show_error.assert_called_once()
