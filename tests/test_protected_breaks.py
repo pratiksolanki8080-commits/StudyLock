@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, call, patch
 
-from studylock.overlay import StudyOverlay
+from studylock.overlay import BORDER, SAGE_DARK, SURFACE_2, StudyOverlay
 
 
 class ProtectedBreakTests(unittest.TestCase):
@@ -35,6 +35,11 @@ class ProtectedBreakTests(unittest.TestCase):
         overlay._minimize_to_tray = MagicMock()
         overlay._show_nudge = MagicMock()
         return overlay
+
+    def test_focus_ui_palette_tokens_are_defined(self) -> None:
+        self.assertEqual(BORDER, "#29392E")
+        self.assertEqual(SURFACE_2, "#17251D")
+        self.assertEqual(SAGE_DARK, "#203A2A")
 
     def test_countdown_elapsed_uses_remaining_focus_time_and_excludes_phone_pause(self) -> None:
         overlay = self.make_overlay()

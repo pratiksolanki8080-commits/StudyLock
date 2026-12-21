@@ -291,41 +291,56 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
             enable_recall=bool(session.get("enable_recall", True)),
             phone_breaches=phone_breaches,
         )
-    StudyOverlay(
-        end_unix,
-        pw_hash,
-        allowed_apps,
-        blocked_apps,
-        on_unlock,
-        start_unix=start_unix,
-        block_name=session.get("block_name") or "Study block",
-        if_then=session.get("if_then") or "",
-        stake_note=session.get("stake_note") or "",
-        audio_preset=session.get("audio_preset") or "none",
-        mode=mode,
-        is_warmup=bool(session.get("is_warmup", False)),
-        urge_gate_seconds=int(session.get("urge_gate_seconds") or 90),
-        blocked_keywords=blocked_keywords,
-        on_extend=on_extend,
-        on_timer_sync=on_timer_sync,
-        break_interval_minutes=int(
-            session.get("break_interval_minutes")
-            or (30 if bool(session.get("schedule_short_breaks", False)) else 0)
-        ),
-        schedule_short_breaks=bool(
-            session.get("schedule_short_breaks", bool(session.get("break_interval_minutes")))
-        ),
-        break_duration_minutes=int(session.get("break_duration_minutes") or 5),
-        final_break_minutes=(
-            int(session.get("break_minutes") or 8)
-            if bool(session.get("ultimate", True)) else 0
-        ),
-        on_break_state=on_break_state,
-        phone_lock=_PHONE_SERVER,
-        adb_blocker=_ADB_BLOCKER,
-        require_phone_lock=require_phone_lock,
-        pause_on_phone_breach=bool(session.get("pause_on_phone_breach", True)),
-    ).run()
+    try:
+        StudyOverlay(
+            end_unix,
+            pw_hash,
+            allowed_apps,
+            blocked_apps,
+            on_unlock,
+            start_unix=start_unix,
+            block_name=session.get("block_name") or "Study block",
+            if_then=session.get("if_then") or "",
+            stake_note=session.get("stake_note") or "",
+            audio_preset=session.get("audio_preset") or "none",
+            mode=mode,
+            is_warmup=bool(session.get("is_warmup", False)),
+            urge_gate_seconds=int(session.get("urge_gate_seconds") or 90),
+            blocked_keywords=blocked_keywords,
+            on_extend=on_extend,
+            on_timer_sync=on_timer_sync,
+            break_interval_minutes=int(
+                session.get("break_interval_minutes")
+                or (30 if bool(session.get("schedule_short_breaks", False)) else 0)
+            ),
+            schedule_short_breaks=bool(
+                session.get("schedule_short_breaks", bool(session.get("break_interval_minutes")))
+            ),
+            break_duration_minutes=int(session.get("break_duration_minutes") or 5),
+            final_break_minutes=(
+                int(session.get("break_minutes") or 8)
+                if bool(session.get("ultimate", True)) else 0
+            ),
+            on_break_state=on_break_state,
+            phone_lock=_PHONE_SERVER,
+            adb_blocker=_ADB_BLOCKER,
+            require_phone_lock=require_phone_lock,
+            pause_on_phone_breach=bool(session.get("pause_on_phone_breach", True)),
+        ).run()
+    except Exception as exc:
+        # A UI construction/runtime failure must never leave the user behind
+        # a partially applied proxy, DNS or hosts-file restriction.
+        unlock_cleanup(held=False, parking_lot=session.get("parking_lot") or [])
+        try:
+            messagebox.showerror(
+                "StudyLock could not start",
+                "The focus window failed to open. The session has been cancelled "
+                "and StudyLock has attempted to restore the network settings it "
+                "saved before the session.\n\n"
+                f"Error: {exc}",
+            )
+        except Exception:
+            pass
 
 
 class SetupUI:

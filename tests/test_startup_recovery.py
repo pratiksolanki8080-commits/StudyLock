@@ -1,0 +1,50 @@
+import importlib.util
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+_spec = importlib.util.spec_from_file_location(
+    "studylock_app_under_test", Path(__file__).resolve().parents[1] / "studylock.py"
+)
+assert _spec is not None and _spec.loader is not None
+studylock_app = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = studylock_app
+_spec.loader.exec_module(studylock_app)
+
+
+class StartupRecoveryTests(unittest.TestCase):
+    def test_focus_window_constructor_crash_runs_network_cleanup(self) -> None:
+        now = time.time()
+        session = {
+            "mode": "countdown",
+            "start_unix": now,
+            "end_unix": now + 3600,
+            "pause_music": False,
+            "use_proxy": False,
+            "use_family_dns": False,
+            "enable_phone_lock": False,
+            "enable_adb_block": False,
+            "allowed_apps": [],
+            "blocked_apps": [],
+            "allowed_sites": [],
+            "blocked_domains": [],
+            "custom_blocked_domains": [],
+            "blocked_keywords": [],
+            "extra_hosts_lines": [],
+            "parking_lot": [],
+        }
+
+        with patch.object(studylock_app, "StudyOverlay", side_effect=RuntimeError("UI failed")):
+            with patch.object(studylock_app, "unlock_cleanup") as cleanup:
+                with patch.object(studylock_app.messagebox, "showerror") as show_error:
+                    studylock_app.start_lock_session(session, network_preapplied=True)
+
+        cleanup.assert_called_once_with(held=False, parking_lot=[])
+        show_error.assert_called_once()
+        self.assertIn("UI failed", show_error.call_args.args[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
