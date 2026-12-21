@@ -426,7 +426,7 @@ class StudyOverlay:
         self.allowed_apps_lbl.pack(anchor="w", pady=(7, 5))
         self.app_access_hint_lbl = tk.Label(
             apps_card,
-            text="Minimize this focus window to the tray to work in your allowed apps. The session and restrictions keep running.",
+            text="Press Alt+Tab to switch to these apps, or Minimize to tray to hide StudyLock. Your timer and restrictions keep running.",
             font=("Segoe UI", 9), fg=MUTED, bg=CARD, wraplength=390, justify="left",
         )
         self.app_access_hint_lbl.pack(anchor="w")
