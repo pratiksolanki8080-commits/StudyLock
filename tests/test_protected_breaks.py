@@ -126,7 +126,7 @@ class ProtectedBreakTests(unittest.TestCase):
         overlay._park_status_lbl.config.assert_called_once()
         overlay._show_nudge.assert_called_once_with("Thought parked — back to your task.")
 
-    def test_rest_start_places_an_opaque_fullscreen_shield_over_focus_controls(self) -> None:
+    def test_rest_start_places_an_opaque_shield_over_focus_controls(self) -> None:
         overlay = self.make_overlay()
         overlay._break_active = False
         overlay._elapsed = MagicMock(return_value=1800.0)
