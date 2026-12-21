@@ -30,6 +30,21 @@ jobs:
       - name: Install application and build dependencies
         run: python -m pip install -r requirements-build.txt
 
+      - name: Validate emergency recovery script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "tools/StudyLock-Emergency-Restore.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "Emergency recovery script has PowerShell syntax errors."
+          }
+
       - name: Generate application icons from the supplied StudyLock logo
         run: python tools/make_icon.py
 
@@ -37,23 +52,35 @@ jobs:
         shell: pwsh
         run: pyinstaller --noconfirm --clean --windowed --onefile --uac-admin --name StudyLock --icon assets/StudyLock.ico --add-data "assets;assets" --collect-all customtkinter --collect-all qrcode --collect-all PIL --collect-all pystray --collect-submodules studylock --hidden-import keyboard --hidden-import psutil --hidden-import win32api --hidden-import win32con --hidden-import win32event --hidden-import win32gui --hidden-import win32gui_struct --hidden-import win32timezone --hidden-import pywintypes studylock.py
 
+      - name: Stage emergency recovery utility
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/recovery" | Out-Null
+          Copy-Item "tools/StudyLock-Emergency-Restore.ps1" "dist/recovery/"
+          Copy-Item "tools/Run-StudyLock-Emergency-Restore.bat" "dist/recovery/"
+          Copy-Item "tools/EMERGENCY-RESTORE-README.txt" "dist/recovery/"
+
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
       - name: Build click-to-install setup
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $programFilesX86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
+          $iscc = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { throw "Inno Setup compiler was not found at $iscc" }
           & $iscc "installer\StudyLock.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
 
-      - name: Upload Windows installer and portable executable
+      - name: Upload Windows installer, portable executable and recovery utility
         uses: actions/upload-artifact@v4
         with:
           name: StudyLock-Windows
           path: |
             installer/Output/StudyLockSetup.exe
             dist/StudyLock.exe
+            dist/recovery/StudyLock-Emergency-Restore.ps1
+            dist/recovery/Run-StudyLock-Emergency-Restore.bat
+            dist/recovery/EMERGENCY-RESTORE-README.txt
           if-no-files-found: error
           retention-days: 30
