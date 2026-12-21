@@ -168,6 +168,8 @@ and
 
 Unrelated hosts-file entries are not part of the StudyLock block.
 
+If StudyLock crashes and networking or website access appears restricted, use the bundled **StudyLock Emergency Restore** utility. After installing StudyLock, find it in the Windows Start menu or under `Recovery` inside the StudyLock installation folder. The utility restores only valid saved proxy/DNS snapshots, removes only the marked StudyLock hosts block, and keeps backups when restoration fails. It does not reset Winsock or replace DNS with a public resolver. A copy of the recovery scripts and instructions is also included in the Windows build artifact.
+
 ## Development
 
 Python 3.10 or newer is required. Install application dependencies with:

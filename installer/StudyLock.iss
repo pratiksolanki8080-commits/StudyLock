@@ -26,10 +26,14 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "..\dist\StudyLock.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\recovery\StudyLock-Emergency-Restore.ps1"; DestDir: "{app}\Recovery"; Flags: ignoreversion
+Source: "..\dist\recovery\Run-StudyLock-Emergency-Restore.bat"; DestDir: "{app}\Recovery"; Flags: ignoreversion
+Source: "..\dist\recovery\EMERGENCY-RESTORE-README.txt"; DestDir: "{app}\Recovery"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\StudyLock"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\StudyLock"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{group}\StudyLock Emergency Restore"; Filename: "{app}\Recovery\Run-StudyLock-Emergency-Restore.bat"
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch StudyLock"; Flags: nowait postinstall skipifsilent
