@@ -33,7 +33,7 @@ The dashboard opens on **Home**. To begin a real focus session:
 2. Choose a profile: **Gentle Flow**, **Deep Lock**, or **Exam Crunch**.
 3. Select a duration: **5 min**, **Flowtime**, **50 min**, **90 min**, **2 hours**, or **3 hours**. You can also enter a custom number of minutes.
 4. Scroll only if needed, then press **START FOCUS SESSION** directly under the duration controls.
-5. StudyLock applies the selected protection layers and opens its full-screen focus timer. When the session ends, it runs the configured recall/recovery flow.
+5. StudyLock applies the selected protection layers and opens its maximised focus window. You can switch to configured allowed apps or minimise the focus window to the notification area while the session keeps running. When the session ends, it runs the configured recall/recovery flow.
 
 **Tip:** use 5 minutes for a quick test before trying a long session. Flowtime is intended for a session without a fixed countdown. The **Focus** page contains additional session-behaviour options; **Websites & apps**, **Phone companion**, and **Protection** contain the corresponding rules.
 
@@ -49,7 +49,7 @@ The Windows workflow packages StudyLock as a windowed executable and an Inno Set
 
 After installation, launch it from the desktop shortcut or Start menu. You do not need to open PowerShell or CMD every time. Windows may show a UAC prompt because system-level website protections need administrator access.
 
-**Window behaviour:** StudyLock maximises after the Windows window is created, rather than relying on an early startup resize. On the dashboard, use **Minimize to tray** to put its icon in the Windows notification area beside the clock; right-click it to choose **Open StudyLock** or **Quit StudyLock**. During an active focus lock, a separate StudyLock tray icon remains available to bring the full-screen focus screen back. The focus screen itself stays full-screen while a session is active so minimising it cannot expose the desktop as an unrestricted break. There is no floating timer/pill bar. Closing the dashboard with **X** quits StudyLock.
+**Window behaviour:** The active focus screen is a normal maximised Windows window with its own **Minimize to tray** button in the top-right. The standard Windows minimise button and window **X** also hide it to the notification area during a session; they do not stop the timer. Right-click the StudyLock tray icon and choose **Show StudyLock focus screen** to restore it. This lets you switch to your configured allowed apps without a fullscreen StudyLock window covering them. The timer and process/network/phone rules continue while StudyLock is hidden. A scheduled protected rest brings the rest screen forward, then returns StudyLock to the tray if it was hidden before the rest. There is no floating timer/pill bar. Closing the setup dashboard with **X** still quits that dashboard.
 
 A portable `StudyLock.exe` is included in the same artifact for users who prefer not to install it.
 
@@ -97,7 +97,7 @@ A browser tab cannot take control of the phone operating system. On Android, app
 - Focus sound presets, if-then plan, personal stake and an urge gate.
 - Parking Lot for distracting thoughts, Active Recall checkpoint, session history and recovery breaks.
 - Configurable protected short breaks during a focus session (for example, 5 minutes after every 30 focus minutes).
-- During protected rest, the focus timer pauses but Windows app/site rules and phone monitoring remain active. The full-screen rest shield has no games or free-use unlock path; Spotify desktop is the one temporary app exception.
+- During protected rest, the focus timer pauses but Windows app/site rules and phone monitoring remain active. The rest panel covers the StudyLock focus window only; it has no games or free-use unlock path. Spotify desktop is the one temporary app exception.
 - Optional protected final rest before the focus session unlocks. Flowtime uses a recommended rest length based on focused time.
 - Session persistence and sign-in resume.
 
@@ -115,9 +115,9 @@ The end-of-day review asks what helped or got in the way and asks for tomorrow's
 
 Open **Home → Breaks & recovery** or select **Focus** in the left sidebar. Under **Breaks & recovery**, enable **Enable automatic protected short rests**, set **Focus minutes between short rests** (default 30) and **Short protected rest** (default 5). The optional final protected rest is configured immediately below (default 8 minutes). For a 60-minute countdown, the expected sequence is 30 minutes of focus, 5 minutes of protected rest, then the remaining 30 minutes of focus, followed by the final rest before unlocking. The focus screen also displays a live **NEXT PROTECTED REST IN** countdown while short rests are enabled.
 
-The rest screen is a full-screen shield inside the existing focus window. It pauses the focus countdown, but keeps the site's proxy/host rules, app allowlist/process watcher and phone monitoring active. It does not open the old Break Arena, games or a free-use desktop. The user can return to focus early; otherwise the rest ends automatically.
+The rest screen is a protected panel inside the normal maximised focus window. It pauses the focus countdown, but keeps the site's proxy/host rules, app allowlist/process watcher and phone monitoring active. It does not open the old Break Arena, games or a free-use desktop. If the focus window was hidden in the tray, the rest temporarily brings it forward and hides it again when the short rest ends. The user can return to focus early; otherwise the rest ends automatically.
 
-The **Parking Lot** is opened with the header button or **Ctrl+J**. It remains open after **Save thought**, shows the recently saved items, and displays an explicit save confirmation. Use **Done**, **Esc**, or the window close button to dismiss it.
+The **Parking Lot** is opened with the focus-window header button or **Ctrl+J**. The shortcut is global while the session is running, including while you are in an allowed app or StudyLock is hidden in the tray. The independent Parking Lot window remains open after **Save thought**, shows recently saved items, and displays an explicit save confirmation. Use **Done**, **Esc**, or the window close button to dismiss it.
 
 **Spotify:** choose **Open Spotify** on the protected-rest screen. StudyLock asks Windows to open the native Spotify desktop app through its registered URI (without launching CMD or PowerShell). If Windows has no Spotify URI association, it falls back to Spotify's web player. During rest, Spotify's delivery domains are temporarily added to the local strict allowlist, then removed when focus resumes. The app allowlist temporarily permits `Spotify.exe` only if the user has not explicitly blocked it.
 
