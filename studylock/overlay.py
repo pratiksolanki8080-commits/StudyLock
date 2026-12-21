@@ -203,13 +203,19 @@ class StudyOverlay:
         self._warmup_prompt_open = False
         self._last_nudge_at = 0.0
 
+        self._hidden_to_tray = False
+        self._break_resume_to_tray = False
+        self._iconify_queued = False
+        self._parking_hotkey_handle = None
         self.root = tk.Tk()
-        self.root.title("StudyLock")
+        self.root.title("StudyLock · Focus session")
+        self.root.geometry("1280x800")
+        self.root.minsize(920, 640)
         self.root.configure(bg=BG)
-        self.root.attributes("-fullscreen", True)
-        self.root.attributes("-topmost", True)
-        self.root.protocol("WM_DELETE_WINDOW", lambda: None)
-        self.root.bind("<FocusIn>", self._on_root_focus_in)
+        self.root.attributes("-fullscreen", False)
+        self.root.attributes("-topmost", False)
+        self.root.protocol("WM_DELETE_WINDOW", self._minimize_to_tray)
+        self.root.bind("<Unmap>", self._on_focus_window_unmap)
 
         self._pill_win: tk.Toplevel | None = None
         self._pill_time_lbl: tk.Label | None = None
@@ -274,227 +280,190 @@ class StudyOverlay:
         self._show_nudge(f"Android ADB blocked {pkg} — phone returned to StudyLock.")
 
     def _build_ui(self) -> None:
-        top = tk.Frame(self.root, bg=BG)
-        top.pack(fill="x", padx=32, pady=(24, 0))
+        shell = tk.Frame(self.root, bg=BG)
+        shell.pack(fill="both", expand=True)
 
+        top = tk.Frame(shell, bg=BG)
+        top.pack(fill="x", padx=28, pady=(18, 14))
+        brand = tk.Frame(top, bg=BG)
+        brand.pack(side="left", fill="y")
+        tk.Label(brand, text="STUDYLOCK", font=("Segoe UI", 13, "bold"), fg=FG, bg=BG).pack(anchor="w")
         mode_txt = "FLOWTIME" if self.mode == "flowtime" else ("5-MIN WARMUP" if self.is_warmup else "DEEP FOCUS")
         self.mode_badge = tk.Label(
-            top,
-            text=f"● {mode_txt}",
-            font=("Segoe UI", 10, "bold"),
-            fg=SAGE,
-            bg=BG,
+            brand, text=f"● {mode_txt}  ·  SESSION ACTIVE",
+            font=("Segoe UI", 8, "bold"), fg=SAGE, bg=BG,
         )
-        self.mode_badge.pack(side="left")
+        self.mode_badge.pack(anchor="w", pady=(3, 0))
 
         right_top = tk.Frame(top, bg=BG)
         right_top.pack(side="right")
-
         if self.phone_lock is not None:
             self.phone_btn = tk.Button(
-                right_top,
-                text="📱 Phone: Scan QR",
-                command=self._open_phone_qr_card,
-                bg=CARD,
-                fg=AMBER,
-                activebackground=INPUT,
-                activeforeground=FG,
-                relief="flat",
-                padx=12,
-                pady=6,
-                font=("Segoe UI", 9, "bold"),
+                right_top, text="Phone QR", command=self._open_phone_qr_card,
+                bg=CARD, fg=AMBER, activebackground=INPUT, activeforeground=FG,
+                relief="flat", padx=12, pady=8, font=("Segoe UI", 9, "bold"), cursor="hand2",
             )
-            self.phone_btn.pack(side="left", padx=4)
-
+            self.phone_btn.pack(side="left", padx=3)
         self.zen_btn = tk.Button(
-            right_top,
-            text="Zen Mode (Hide Digits)",
-            command=self._toggle_zen,
-            bg=CARD,
-            fg=FG,
-            activebackground=INPUT,
-            activeforeground=FG,
-            relief="flat",
-            padx=12,
-            pady=6,
-            font=("Segoe UI", 9),
+            right_top, text="Zen mode", command=self._toggle_zen,
+            bg=CARD, fg=FG, activebackground=INPUT, activeforeground=FG,
+            relief="flat", padx=12, pady=8, font=("Segoe UI", 9), cursor="hand2",
         )
-        self.zen_btn.pack(side="left", padx=4)
-
+        self.zen_btn.pack(side="left", padx=3)
         self.park_btn = tk.Button(
-            right_top,
-            text=self._park_btn_text(),
-            command=self._open_parking_lot,
-            bg=CARD,
-            fg=AMBER,
-            activebackground=INPUT,
-            activeforeground=FG,
-            relief="flat",
-            padx=12,
-            pady=6,
-            font=("Segoe UI", 9, "bold"),
+            right_top, text=self._park_btn_text(), command=self._open_parking_lot,
+            bg=CARD, fg=AMBER, activebackground=INPUT, activeforeground=FG,
+            relief="flat", padx=12, pady=8, font=("Segoe UI", 9, "bold"), cursor="hand2",
         )
-        self.park_btn.pack(side="left", padx=4)
+        self.park_btn.pack(side="left", padx=3)
+        self.minimize_btn = tk.Button(
+            right_top, text="↓  Minimize to tray", command=self._minimize_to_tray,
+            bg=SAGE, fg="#0A100D", activebackground="#8DB58F", activeforeground="#0A100D",
+            relief="flat", padx=15, pady=8, font=("Segoe UI", 9, "bold"), cursor="hand2",
+        )
+        self.minimize_btn.pack(side="left", padx=(8, 0))
 
-        center = tk.Frame(self.root, bg=BG)
-        center.place(relx=0.5, rely=0.47, anchor="center")
+        tk.Frame(shell, bg=BORDER, height=1).pack(fill="x", padx=28)
+        body = tk.Frame(shell, bg=BG)
+        body.pack(fill="both", expand=True, padx=28, pady=20)
+        body.grid_columnconfigure(0, weight=3, uniform="focus-columns")
+        body.grid_columnconfigure(1, weight=2, uniform="focus-columns")
+        body.grid_rowconfigure(0, weight=1)
 
+        focus_card = tk.Frame(body, bg=CARD, padx=28, pady=24, highlightbackground=BORDER, highlightthickness=1)
+        focus_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
         tk.Label(
-            center,
-            text=self.block_name,
-            font=("Segoe UI", 22, "bold"),
-            fg=FG,
-            bg=BG,
-        ).pack(pady=(0, 8))
+            focus_card, text="YOUR CURRENT FOCUS", font=("Segoe UI", 9, "bold"), fg=AMBER, bg=CARD,
+        ).pack(anchor="w")
+        tk.Label(
+            focus_card, text=self.block_name, font=("Segoe UI", 22, "bold"), fg=FG, bg=CARD,
+            wraplength=680, justify="left",
+        ).pack(anchor="w", pady=(8, 16))
 
-        self.timer_holder = tk.Frame(center, bg=BG)
-        self.timer_holder.pack(pady=(4, 10))
-
+        self.timer_holder = tk.Frame(focus_card, bg=CARD)
+        self.timer_holder.pack(fill="x", pady=(12, 10))
         self.timer_lbl = tk.Label(
-            self.timer_holder,
-            text="00:00:00",
-            font=("Consolas", 64, "bold"),
-            fg=FG,
-            bg=BG,
+            self.timer_holder, text="00:00:00", font=("Consolas", 72, "bold"), fg=FG, bg=CARD,
         )
         self.timer_lbl.pack()
-
-        self.zen_canvas = tk.Canvas(self.timer_holder, width=220, height=220, bg=BG, highlightthickness=0)
+        self.zen_canvas = tk.Canvas(self.timer_holder, width=220, height=220, bg=CARD, highlightthickness=0)
         self.zen_ring_bg = self.zen_canvas.create_oval(24, 24, 196, 196, outline=INPUT, width=8)
         self.zen_arc = self.zen_canvas.create_arc(
             24, 24, 196, 196, start=90, extent=0, style="arc", outline=SAGE, width=8
         )
-        self.zen_dot = self.zen_canvas.create_oval(84, 84, 136, 136, fill=CARD, outline=AMBER, width=2)
-        self.zen_txt = self.zen_canvas.create_text(
-            110, 110, text="Zen", fill=MUTED, font=("Consolas", 13, "bold")
-        )
+        self.zen_dot = self.zen_canvas.create_oval(84, 84, 136, 136, fill=BG, outline=AMBER, width=2)
+        self.zen_txt = self.zen_canvas.create_text(110, 110, text="Zen", fill=MUTED, font=("Consolas", 13, "bold"))
         self.zen_canvas.bind("<Enter>", lambda _e: self._peek_timer())
 
-        self.bar = tk.Canvas(center, width=420, height=8, bg=INPUT, highlightthickness=0)
-        self.bar.pack(pady=(6, 4))
+        self.bar = tk.Canvas(focus_card, width=520, height=8, bg=INPUT, highlightthickness=0)
+        self.bar.pack(fill="x", pady=(10, 7))
         self.bar_fg = self.bar.create_rectangle(0, 0, 0, 8, fill=SAGE, outline="")
-
-        self.progress_lbl = tk.Label(center, text="", font=("Segoe UI", 10), fg=MUTED, bg=BG)
-        self.progress_lbl.pack(pady=(0, 4))
-
-        self.break_hint_lbl = tk.Label(
-            center,
-            text="",
-            font=("Segoe UI", 9, "bold"),
-            fg=AMBER,
-            bg=BG,
+        self.progress_lbl = tk.Label(focus_card, text="", font=("Segoe UI", 10), fg=MUTED, bg=CARD)
+        self.progress_lbl.pack(pady=(0, 5))
+        self.break_hint_lbl = tk.Label(focus_card, text="", font=("Segoe UI", 10, "bold"), fg=SAGE, bg=CARD)
+        self.break_hint_lbl.pack(pady=(4, 10))
+        self.phone_alert_lbl = tk.Label(
+            focus_card, text="", font=("Segoe UI", 10, "bold"), fg=DANGER, bg=CARD, wraplength=620,
         )
-        self.break_hint_lbl.pack(pady=(0, 9))
-        self._update_break_hint()
+        self.phone_alert_lbl.pack(pady=(0, 8))
 
-        # Persistent phone breach / freeze alert banner
-        self.phone_alert_lbl = tk.Label(center, text="", font=("Segoe UI", 11, "bold"), fg=DANGER, bg=BG)
-        self.phone_alert_lbl.pack(pady=(0, 6))
-
-        audio_card = tk.Frame(center, bg=CARD, padx=16, pady=12)
-        audio_card.pack(pady=(4, 10))
-
-        ahdr = tk.Frame(audio_card, bg=CARD)
-        ahdr.pack(fill="x")
-        tk.Label(ahdr, text="Study Audio", font=("Segoe UI", 10, "bold"), fg=FG, bg=CARD).pack(side="left")
-        self.headphones_lbl = tk.Label(ahdr, text="", font=("Segoe UI", 9), fg=AMBER, bg=CARD)
-        self.headphones_lbl.pack(side="right", padx=(16, 0))
-
-        btn_strip = tk.Frame(audio_card, bg=CARD)
-        btn_strip.pack(pady=(8, 0))
-        self._audio_btns: dict[str, tk.Button] = {}
-        short_labels = {
-            "none": "Silence",
-            "gamma40": "40 Hz Gamma",
-            "beta16": "16 Hz Beta",
-            "alpha10": "10 Hz Alpha",
-            "pink": "Pink Noise",
-            "rain": "Rain",
-            "wind": "Wind",
-        }
-        for key, _full, _hp in AUDIO_PRESETS:
-            b = tk.Button(
-                btn_strip,
-                text=short_labels.get(key, key),
-                command=lambda k=key: self._set_audio(k),
-                bg=INPUT,
-                fg=FG,
-                relief="flat",
-                padx=9,
-                pady=5,
-                font=("Segoe UI", 9),
-            )
-            b.pack(side="left", padx=3)
-            self._audio_btns[key] = b
-
-        if self.if_then:
-            tk.Label(
-                center,
-                text=f"If distracted → {self.if_then}",
-                font=("Segoe UI", 11),
-                fg=MUTED,
-                bg=BG,
-                wraplength=620,
-            ).pack(pady=(6, 2))
-        if self.stake_note:
-            tk.Label(
-                center,
-                text=f"Stake: {self.stake_note}",
-                font=("Segoe UI", 10, "italic"),
-                fg=AMBER,
-                bg=BG,
-                wraplength=620,
-            ).pack(pady=(0, 4))
-
-        self.nudge_lbl = tk.Label(center, text="", font=("Segoe UI", 10, "bold"), fg=AMBER, bg=BG)
-        self.nudge_lbl.pack(pady=(6, 4))
-
-        actions = tk.Frame(center, bg=BG)
+        actions = tk.Frame(focus_card, bg=CARD)
         actions.pack(pady=(12, 0))
-
         if self.mode == "flowtime":
             tk.Button(
-                actions,
-                text="Take Consolidation Rest",
-                command=self._finish_flowtime,
-                bg=SAGE,
-                fg="#0E1014",
-                activebackground="#6FA088",
-                relief="flat",
-                padx=18,
-                pady=10,
-                font=("Segoe UI", 11, "bold"),
-            ).pack(side="left", padx=8)
-
+                actions, text="Take consolidation rest", command=self._finish_flowtime,
+                bg=SAGE, fg="#0E1014", activebackground="#8DB58F", relief="flat",
+                padx=18, pady=10, font=("Segoe UI", 10, "bold"), cursor="hand2",
+            ).pack(side="left", padx=6)
         tk.Button(
-            actions,
-            text="End early",
-            command=self._open_urge_gate,
-            bg=CARD,
-            fg=MUTED,
-            activebackground=INPUT,
-            activeforeground=FG,
-            relief="flat",
-            padx=16,
-            pady=10,
-            font=("Segoe UI", 10),
-        ).pack(side="left", padx=8)
+            actions, text="End early", command=self._open_urge_gate,
+            bg=INPUT, fg=FG, activebackground=SURFACE_2, activeforeground=FG,
+            relief="flat", padx=18, pady=10, font=("Segoe UI", 10), cursor="hand2",
+        ).pack(side="left", padx=6)
+        self.nudge_lbl = tk.Label(
+            focus_card, text="", font=("Segoe UI", 9, "bold"), fg=AMBER, bg=CARD, wraplength=620,
+        )
+        self.nudge_lbl.pack(pady=(12, 0))
 
+        side = tk.Frame(body, bg=BG)
+        side.grid(row=0, column=1, sticky="nsew")
+        side.grid_columnconfigure(0, weight=1)
+
+        audio_card = tk.Frame(side, bg=CARD, padx=18, pady=16, highlightbackground=BORDER, highlightthickness=1)
+        audio_card.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        tk.Label(audio_card, text="STUDY AUDIO", font=("Segoe UI", 10, "bold"), fg=FG, bg=CARD).pack(anchor="w")
+        self.headphones_lbl = tk.Label(
+            audio_card, text="", font=("Segoe UI", 8), fg=AMBER, bg=CARD, wraplength=390, justify="left",
+        )
+        self.headphones_lbl.pack(anchor="w", pady=(4, 8))
+        btn_strip = tk.Frame(audio_card, bg=CARD)
+        btn_strip.pack(fill="x")
+        btn_strip.grid_columnconfigure(0, weight=1)
+        btn_strip.grid_columnconfigure(1, weight=1)
+        self._audio_btns: dict[str, tk.Button] = {}
+        short_labels = {
+            "none": "Silence", "gamma40": "40 Hz Gamma", "beta16": "16 Hz Beta",
+            "alpha10": "10 Hz Alpha", "pink": "Pink Noise", "rain": "Rain", "wind": "Wind",
+        }
+        for index, (key, _full, _hp) in enumerate(AUDIO_PRESETS):
+            button = tk.Button(
+                btn_strip, text=short_labels.get(key, key), command=lambda selected=key: self._set_audio(selected),
+                bg=INPUT, fg=FG, activebackground=SURFACE_2, activeforeground=FG,
+                relief="flat", padx=8, pady=8, font=("Segoe UI", 9), cursor="hand2",
+            )
+            button.grid(row=index // 2, column=index % 2, sticky="ew", padx=3, pady=3)
+            self._audio_btns[key] = button
+
+        apps_card = tk.Frame(side, bg=CARD, padx=18, pady=16, highlightbackground=BORDER, highlightthickness=1)
+        apps_card.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        tk.Label(apps_card, text="APPS YOU CAN USE", font=("Segoe UI", 10, "bold"), fg=FG, bg=CARD).pack(anchor="w")
+        allowed_names = sorted(self.allowed_apps)
+        apps_text = "  ·  ".join(name.removesuffix(".exe") for name in allowed_names) if allowed_names else "No app allowlist is active."
+        self.allowed_apps_lbl = tk.Label(
+            apps_card, text=apps_text, font=("Segoe UI", 11, "bold"),
+            fg=SAGE if allowed_names else AMBER, bg=CARD, wraplength=390, justify="left",
+        )
+        self.allowed_apps_lbl.pack(anchor="w", pady=(7, 5))
+        self.app_access_hint_lbl = tk.Label(
+            apps_card,
+            text="Minimize this focus window to the tray to work in your allowed apps. The session and restrictions keep running.",
+            font=("Segoe UI", 9), fg=MUTED, bg=CARD, wraplength=390, justify="left",
+        )
+        self.app_access_hint_lbl.pack(anchor="w")
+
+        plan_card = tk.Frame(side, bg=CARD, padx=18, pady=16, highlightbackground=BORDER, highlightthickness=1)
+        plan_card.grid(row=2, column=0, sticky="ew")
+        tk.Label(plan_card, text="YOUR STUDY PLAN", font=("Segoe UI", 10, "bold"), fg=FG, bg=CARD).pack(anchor="w")
+        if self.if_then:
+            tk.Label(
+                plan_card, text=f"WHEN DISTRACTED  ·  {self.if_then}", font=("Segoe UI", 9),
+                fg=MUTED, bg=CARD, wraplength=390, justify="left",
+            ).pack(anchor="w", pady=(8, 4))
+        if self.stake_note:
+            tk.Label(
+                plan_card, text=f"WHY THIS MATTERS  ·  {self.stake_note}", font=("Segoe UI", 9, "italic"),
+                fg=AMBER, bg=CARD, wraplength=390, justify="left",
+            ).pack(anchor="w", pady=(4, 0))
+        if not self.if_then and not self.stake_note:
+            tk.Label(
+                plan_card, text="Keep the next action small. Return to the same task after every rest.",
+                font=("Segoe UI", 9), fg=MUTED, bg=CARD, wraplength=390, justify="left",
+            ).pack(anchor="w", pady=(8, 0))
+
+        footer = tk.Frame(shell, bg=BG)
+        footer.pack(fill="x", padx=28, pady=(0, 12))
         tk.Label(
-            self.root,
-            text="Ctrl+J: Park thought  ·  Space: Peek Zen time  ·  Z: Zen Mode  ·  Scan Phone QR to lock phone",
-            font=("Segoe UI", 9),
-            fg=MUTED,
-            bg=BG,
-        ).pack(side="bottom", pady=16)
-
+            footer,
+            text="Ctrl+J  Park a thought     ·     Space  Peek timer     ·     Z  Zen mode     ·     Closing or minimising this window sends it to the tray",
+            font=("Segoe UI", 8), fg=MUTED, bg=BG,
+        ).pack(anchor="center")
         self.root.bind("<Control-j>", lambda _e: self._open_parking_lot())
         self.root.bind("<Control-J>", lambda _e: self._open_parking_lot())
         self.root.bind("<space>", self._on_space)
         self.root.bind("z", self._on_z_key)
         self.root.bind("Z", self._on_z_key)
-
         self._refresh_audio_ui()
+        self._update_break_hint()
 
     def _open_phone_qr_card(self) -> None:
         if self.phone_lock is None:
@@ -796,7 +765,7 @@ class StudyOverlay:
         win.title("StudyLock · Parking Lot")
         win.configure(bg=BG)
         win.resizable(False, False)
-        win.transient(self.root)
+        # Do not make the Parking Lot transient to a possibly withdrawn parent.
         try:
             win.attributes("-topmost", True)
         except tk.TclError:
@@ -875,11 +844,11 @@ class StudyOverlay:
                 win.destroy()
             except Exception:
                 pass
-            try:
-                self.root.attributes("-topmost", True)
-                self.root.after(0, self._ensure_fullscreen, True)
-            except Exception:
-                pass
+            if not self._hidden_to_tray:
+                try:
+                    self.root.after(80, self.root.lift)
+                except Exception:
+                    pass
 
         tk.Button(
             actions,
@@ -1340,6 +1309,13 @@ class StudyOverlay:
             self._finish(held=True)
 
     def _block_keys(self) -> None:
+        if HAS_KEYBOARD:
+            try:
+                self._parking_hotkey_handle = keyboard.add_hotkey(
+                    "ctrl+j", self._global_park_hotkey, suppress=False
+                )
+            except Exception:
+                self._parking_hotkey_handle = None
         for seq in ("<Alt-F4>", "<Control-Escape>", "<Escape>"):
             self.root.bind_all(seq, lambda _e: "break")
         if HAS_KEYBOARD and not self.allowed_apps:
@@ -1351,6 +1327,12 @@ class StudyOverlay:
                     keyboard.add_hotkey(c, lambda: None, suppress=True)
                 except Exception:
                     pass
+
+    def _global_park_hotkey(self) -> None:
+        try:
+            self.root.after(0, self._open_parking_lot)
+        except tk.TclError:
+            pass
 
     def _unblock_keys(self) -> None:
         if HAS_KEYBOARD:
@@ -1382,7 +1364,10 @@ class StudyOverlay:
         hint = getattr(self, "break_hint_lbl", None)
         if hint is None:
             return
-        if not getattr(self, "schedule_short_breaks", False) or not getattr(self, "break_interval_seconds", 0):
+        if getattr(self, "is_warmup", False):
+            text = "Short-rest timing starts after you finish warm-up and extend the focus session."
+            color = AMBER
+        elif not getattr(self, "schedule_short_breaks", False) or not getattr(self, "break_interval_seconds", 0):
             text = "Scheduled short rests are off · enable them in StudyLock → Focus."
             color = MUTED
         else:
