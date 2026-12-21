@@ -1650,7 +1650,7 @@ class StudyOverlay:
             except Exception:
                 pass
 
-        resume_to_tray = bool(self._break_resume_to_tray)
+        resume_to_tray = bool(getattr(self, "_break_resume_to_tray", False))
         self._break_resume_to_tray = False
         self._restore_focus_window(take_focus=True)
 
