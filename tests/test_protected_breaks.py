@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from studylock.overlay import StudyOverlay
 
@@ -190,6 +190,24 @@ class ProtectedBreakTests(unittest.TestCase):
         self.assertTrue(overlay._iconify_queued)
         overlay.root.after_idle.assert_called_once_with(overlay._hide_iconified_focus_window)
 
+    def test_configured_allowed_app_is_permitted_and_unlisted_app_is_not(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay.allowed_apps = {"chrome.exe", "code.exe"}
+        overlay.blocked_apps = set()
+
+        self.assertTrue(overlay._is_allowed_proc("chrome.exe"))
+        self.assertTrue(overlay._is_allowed_proc("Code"))
+        self.assertFalse(overlay._is_allowed_proc("discord.exe"))
+
+    def test_global_parking_shortcut_schedules_popup_on_tk_thread(self) -> None:
+        overlay = object.__new__(StudyOverlay)
+        overlay.root = MagicMock()
+        overlay._open_parking_lot = MagicMock()
+
+        overlay._global_park_hotkey()
+
+        overlay.root.after.assert_called_once_with(0, overlay._open_parking_lot)
+
     def test_warmup_does_not_show_a_misleading_30_minute_break_countdown(self) -> None:
         overlay = object.__new__(StudyOverlay)
         overlay.is_warmup = True
@@ -212,7 +230,7 @@ class ProtectedBreakTests(unittest.TestCase):
             with patch("studylock.overlay.time.time", return_value=200.0):
                 overlay._end_protected_break()
 
-        self.assertIn(((250, overlay._minimize_to_tray), {}), overlay.root.after.call_args_list)
+        self.assertIn(call(250, overlay._minimize_to_tray), overlay.root.after.call_args_list)
 
     @patch("studylock.overlay.stop_sounds")
     @patch("studylock.overlay.pause_spotify_media", return_value=True)
