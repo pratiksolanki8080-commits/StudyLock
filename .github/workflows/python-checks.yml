@@ -1,6 +1,7 @@
 name: Python checks
 
 on:
+  workflow_call:
   push:
   pull_request:
   workflow_dispatch:
@@ -20,8 +21,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+      - name: Install application, test, and YAML validation dependencies
+        run: python -m pip install -r requirements.txt pytest PyYAML
 
       - name: Compile every Python source file
         shell: bash
@@ -55,5 +56,25 @@ jobs:
           print(f"Imported {len(modules)} StudyLock modules successfully.")
           PY
 
-      - name: Run regression tests
+      - name: Run complete pytest suite
+        run: python -m pytest -q
+
+      - name: Run existing unittest regression suite
         run: python -m unittest discover -s tests -v
+
+      - name: Validate every GitHub Actions YAML file
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          workflow_files = sorted(Path(".github/workflows").glob("*.yml"))
+          if not workflow_files:
+              raise SystemExit("No GitHub Actions workflow YAML files were found.")
+
+          for path in workflow_files:
+              documents = list(yaml.compose_all(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader))
+              if not documents or documents[0] is None:
+                  raise SystemExit(f"{path} is empty or invalid.")
+              print(f"Valid YAML: {path}")
+          PY
