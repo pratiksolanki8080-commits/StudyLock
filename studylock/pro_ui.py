@@ -112,6 +112,9 @@ class StudyLockDesktopApp:
     """Modern, navigable desktop setup. The existing session engine remains the source of enforcement."""
 
     def __init__(self) -> None:
+        # Screenshot capture runs against an isolated local data directory. In
+        # demo mode, never start tray/daily reminders or permit a real session.
+        self.demo_mode = os.environ.get("STUDYLOCK_DEMO_MODE", "").strip() == "1"
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("green")
         self.root = ctk.CTk()
@@ -157,9 +160,10 @@ class StudyLockDesktopApp:
         self.root.after(0, self._maximize_dashboard)
         self.root.after(180, self._maximize_dashboard)
         self.root.after(800, self._maximize_dashboard)
-        self.root.after(250, self._start_tray_icon)
-        self.root.after(700, self._handle_daily_prompts)
-        self.root.after(60_000, self._poll_daily_schedule)
+        if not self.demo_mode:
+            self.root.after(250, self._start_tray_icon)
+            self.root.after(700, self._handle_daily_prompts)
+            self.root.after(60_000, self._poll_daily_schedule)
 
     def _var(self, key: str, default):
         if key not in self._vars:
@@ -1025,6 +1029,8 @@ class StudyLockDesktopApp:
             messagebox.showerror("StudyLock · Weekly schedule", str(exc), parent=self.root)
 
     def _handle_daily_prompts(self) -> None:
+        if self.demo_mode:
+            return
         # If the app was closed at yesterday's wrap-up time, finish that review
         # before opening a new day's check-in or weekly routine setup.
         pending = pending_review_days()
@@ -1042,6 +1048,8 @@ class StudyLockDesktopApp:
         self._refresh_daily_plan_page()
 
     def _poll_daily_schedule(self) -> None:
+        if self.demo_mode:
+            return
         try:
             if not self._daily_modal_open:
                 pending = pending_review_days()
@@ -1485,6 +1493,8 @@ class StudyLockDesktopApp:
             button.configure(fg_color=SAGE_DARK if key == name else "transparent")
 
     def _save_preferences(self, password: str = "") -> None:
+        if self.demo_mode:
+            return
         data = {}
         for key, value in self._vars.items():
             data[key] = value.get()
@@ -1501,6 +1511,13 @@ class StudyLockDesktopApp:
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def _start_session(self) -> None:
+        if self.demo_mode:
+            messagebox.showinfo(
+                "StudyLock demo mode",
+                "Session start is disabled while capturing screenshots.",
+                parent=self.root,
+            )
+            return
         try:
             custom = self._entries["custom_minutes"].get().strip()
             selected = self.duration_var.get()
