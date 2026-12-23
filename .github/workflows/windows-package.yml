@@ -1,12 +1,11 @@
 name: Windows desktop package
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches:
       - "feat/studylock-pro-desktop-android"
-    tags:
-      - "v*"
   pull_request:
     branches:
       - "main"
@@ -60,6 +59,36 @@ jobs:
           Copy-Item "tools/Run-StudyLock-Emergency-Restore.bat" "dist/recovery/"
           Copy-Item "tools/EMERGENCY-RESTORE-README.txt" "dist/recovery/"
 
+      - name: Create portable Windows ZIP with recovery scripts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/portable/recovery" | Out-Null
+          Copy-Item "dist/StudyLock.exe" "dist/portable/StudyLock.exe"
+          Copy-Item "dist/recovery/StudyLock-Emergency-Restore.ps1" "dist/portable/recovery/"
+          Copy-Item "dist/recovery/Run-StudyLock-Emergency-Restore.bat" "dist/portable/recovery/"
+          Copy-Item "dist/recovery/EMERGENCY-RESTORE-README.txt" "dist/portable/recovery/"
+          Compress-Archive -Path "dist/portable/*" -DestinationPath "dist/StudyLock-Portable-Windows.zip" -Force
+
+      - name: Verify portable ZIP contains the application and recovery utility
+        shell: pwsh
+        run: |
+          $verifyDir = Join-Path $env:RUNNER_TEMP "StudyLock-Portable-Verify"
+          if (Test-Path $verifyDir) { Remove-Item $verifyDir -Recurse -Force }
+          Expand-Archive -LiteralPath "dist/StudyLock-Portable-Windows.zip" -DestinationPath $verifyDir
+          $required = @(
+            "StudyLock.exe",
+            "recovery/StudyLock-Emergency-Restore.ps1",
+            "recovery/Run-StudyLock-Emergency-Restore.bat",
+            "recovery/EMERGENCY-RESTORE-README.txt"
+          )
+          foreach ($relativePath in $required) {
+            $windowsPath = ($relativePath -split '/') -join '\'
+            $candidate = Join-Path $verifyDir $windowsPath
+            if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) {
+              throw "Portable ZIP is missing required file: $relativePath"
+            }
+          }
+
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
@@ -72,13 +101,14 @@ jobs:
           & $iscc "installer\StudyLock.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
 
-      - name: Upload Windows installer, portable executable and recovery utility
+      - name: Upload Windows installer and portable packages
         uses: actions/upload-artifact@v4
         with:
           name: StudyLock-Windows
           path: |
             installer/Output/StudyLockSetup.exe
             dist/StudyLock.exe
+            dist/StudyLock-Portable-Windows.zip
             dist/recovery/StudyLock-Emergency-Restore.ps1
             dist/recovery/Run-StudyLock-Emergency-Restore.bat
             dist/recovery/EMERGENCY-RESTORE-README.txt
