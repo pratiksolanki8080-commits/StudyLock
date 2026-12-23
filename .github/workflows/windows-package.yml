@@ -82,7 +82,7 @@ jobs:
             "recovery/EMERGENCY-RESTORE-README.txt"
           )
           foreach ($relativePath in $required) {
-            $windowsPath = $relativePath.Replace("/", "\\")
+            $windowsPath = ($relativePath -split '/') -join '\'
             $candidate = Join-Path $verifyDir $windowsPath
             if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) {
               throw "Portable ZIP is missing required file: $relativePath"
