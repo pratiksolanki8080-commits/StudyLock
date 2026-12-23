@@ -64,9 +64,9 @@ Screenshots are being prepared. The images below are intentionally not embedded 
 
 To capture the desktop screenshots locally on Windows, run:
 
-\`\`\`powershell
+```powershell
 py tools\capture_screenshots.py
-\`\`\`
+```
 
 The helper captures the Home dashboard, Focus page, Phone companion page, and Protection page in an isolated demo environment. It does not start a focus session or change network settings.
 
@@ -155,7 +155,7 @@ Pickup detection uses motion sensors. It can miss gentle handling or react to mo
 
 Use the normal end-session flow whenever possible. StudyLock saves proxy and DNS backups under:
 
-\`%LOCALAPPDATA%\\StudyLock\`
+`%LOCALAPPDATA%\StudyLock`
 
 **Do not delete this folder while StudyLock may have changed network settings.** The backup files may be needed to restore your previous proxy and DNS configuration after a crash or forced shutdown.
 
@@ -163,18 +163,18 @@ If StudyLock crashes and networking or website access appears restricted:
 
 1. Use the normal end-session flow if StudyLock is still responsive.
 2. Otherwise, open **StudyLock Emergency Restore** from the Windows Start menu, or open the **recovery** folder inside the portable ZIP.
-3. Run \`Run-StudyLock-Emergency-Restore.bat\` as administrator.
+3. Run `Run-StudyLock-Emergency-Restore.bat` as administrator.
 4. Read the result shown by the recovery window before testing your connection again.
 
 The utility restores only valid saved StudyLock proxy/DNS snapshots, removes only the marked StudyLock hosts block, and keeps backups when restoration fails. It does not reset Winsock, change Wi-Fi settings, or replace your DNS with a public resolver.
 
 The hosts-file entries are scoped between:
 
-\`\`\`text
+```text
 # BEGIN STUDYLOCK
 ...
 # END STUDYLOCK
-\`\`\`
+```
 
 Unrelated hosts-file entries are not part of the StudyLock block.
 
@@ -202,43 +202,43 @@ Test app switching, QR reconnection, phone screen-off behaviour, battery setting
 
 Requirements: Windows, Python 3.10 or newer, and dependencies from requirements.txt.
 
-\`\`\`powershell
+```powershell
 py -m pip install -r requirements.txt
 py studylock.py
-\`\`\`
+```
 
 The legacy setup interface remains available with:
 
-\`\`\`powershell
+```powershell
 py studylock.py --legacy-ui
-\`\`\`
+```
 
 Run the tests with:
 
-\`\`\`powershell
+```powershell
 py -m pytest -q
 py -m unittest discover -s tests -v
-\`\`\`
+```
 
 ### Android companion
 
 Requirements: JDK 17 and Gradle 8.9.
 
-\`\`\`powershell
+```powershell
 cd android
 gradle --no-daemon :app:assembleDebug
-\`\`\`
+```
 
-The debug APK is created at \`android/app/build/outputs/apk/debug/app-debug.apk\`.
+The debug APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ### Optional Android release signing
 
 To produce a signed release APK, configure all four repository Actions secrets:
 
-- \`ANDROID_KEYSTORE_BASE64\` — base64-encoded Java keystore.
-- \`ANDROID_KEYSTORE_PASSWORD\` — keystore password.
-- \`ANDROID_KEY_ALIAS\` — signing key alias.
-- \`ANDROID_KEY_PASSWORD\` — signing key password.
+- `ANDROID_KEYSTORE_BASE64` — base64-encoded Java keystore.
+- `ANDROID_KEYSTORE_PASSWORD` — keystore password.
+- `ANDROID_KEY_ALIAS` — signing key alias.
+- `ANDROID_KEY_PASSWORD` — signing key password.
 
 Use the same private keystore for every release. If none of these secrets are set, the workflow uses the debug APK fallback. A partially configured set fails the build so a release is not silently signed with the wrong key.
 
@@ -246,24 +246,24 @@ Use the same private keystore for every release. If none of these secrets are se
 
 The workflows are:
 
-- \`python-checks.yml\` — Python compilation, import smoke checks, pytest, unittest regressions, and workflow YAML parsing.
-- \`windows-package.yml\` — Windows installer, portable executable ZIP, and emergency recovery bundle.
-- \`android-companion.yml\` — Android APK, signed when secrets are configured and debug-signed otherwise.
-- \`release.yml\` — runs the checks and both platform builds before attaching the installer, portable ZIP, APK, and SHA256SUMS.txt to a GitHub Release. It runs on \`v*\` tags or manually from the Actions tab.
+- `python-checks.yml` — Python compilation, import smoke checks, pytest, unittest regressions, and workflow YAML parsing.
+- `windows-package.yml` — Windows installer, portable executable ZIP, and emergency recovery bundle.
+- `android-companion.yml` — Android APK, signed when secrets are configured and debug-signed otherwise.
+- `release.yml` — runs the checks and both platform builds before attaching the installer, portable ZIP, APK, and SHA256SUMS.txt to a GitHub Release. It runs on `v*` tags or manually from the Actions tab.
 
 ### Screenshot capture
 
 On a Windows desktop with dependencies installed, run:
 
-\`\`\`powershell
+```powershell
 py tools\capture_screenshots.py
-\`\`\`
+```
 
 The helper uses a temporary LOCALAPPDATA directory, skips tray startup and daily prompts, and blocks session start. It captures Home, Focus setup, Phone companion, and Protection views. Review the resulting images before committing them.
 
 ### Project layout
 
-\`\`\`text
+```text
 StudyLock/
 ├── .github/workflows/       # CI, Windows, Android, and release automation
 ├── android/                 # Native Android companion
@@ -276,7 +276,7 @@ StudyLock/
 ├── studylock.py             # Desktop application entry point
 ├── requirements.txt
 └── requirements-build.txt
-\`\`\`
+```
 
 Bug reports are welcome. Include Windows/Android versions, installation type, reproducible steps, and logs or screenshots with private information removed.
 
