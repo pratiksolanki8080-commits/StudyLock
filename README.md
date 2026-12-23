@@ -1,192 +1,286 @@
 <div align="center">
 
-<img src="assets/studylock-logo.webp" alt="StudyLock logo" width="168" />
+<img src="assets/studylock-logo.webp" alt="StudyLock" width="152" />
 
 # StudyLock
 
-**A desktop-first focus system with a native Android accountability companion.**
+**A local-first focus workspace for Windows, with an Android accountability companion.**
 
-*Focus with intention. Keep the phone honest. Finish the block.*
+Plan a study block, reduce digital distractions, and keep your phone from quietly taking over the session.
+
+[Windows installer](#install-on-windows) · [Android companion](#install-the-android-companion) · [Features](#what-you-can-do) · [Recovery](#network-recovery)
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Windows](https://img.shields.io/badge/Desktop-Windows-0078D4?logo=windows&logoColor=white)
+![Android](https://img.shields.io/badge/Companion-Android-3DDC84?logo=android&logoColor=white)
 
 </div>
 
 ---
 
-## The experience
+StudyLock combines a Windows focus timer, distraction controls, structured study tools, and an optional Android companion. The desktop app manages the session. The phone companion reports app switching and pickup-like movement, then sends accountability alerts and can pause the Windows timer.
 
-StudyLock is a Windows desktop application for starting structured focus sessions, applying distraction rules, tracking time and recovering deliberately after a block. The default interface is a multi-page dashboard, not a command-line workflow.
+It is designed to make focused work easier to start and distractions harder to follow—not to make a computer or phone impossible for its owner to bypass.
 
-- **Home** — start a session quickly, choose a focus profile and duration, and set a clear goal.
-- **Focus** — configure recall checkpoints, recovery breaks, audio and an if-then plan.
-- **Websites & apps** — maintain a study allowlist and blocked sites, keywords and Windows processes.
-- **Phone companion** — pair with the QR browser view or use the separate Android APK.
-- **Statistics** — view weekly focus minutes, completed blocks and recent early exits.
-- **Protection** — manage hosts-file, DNS and proxy layers.
+## Contents
 
-The desktop interface uses the supplied StudyLock logo and a dark forest / sage / warm gold visual theme. Preferences are saved locally.
+- [What you can do](#what-you-can-do)
+- [Install on Windows](#install-on-windows)
+- [Install the Android companion](#install-the-android-companion)
+- [Start your first session](#start-your-first-session)
+- [How phone monitoring works](#how-phone-monitoring-works)
+- [Privacy, security, and limitations](#privacy-security-and-limitations)
+- [Network recovery](#network-recovery)
+- [Build from source](#build-from-source)
+- [Project structure](#project-structure)
 
-## Quick start: set and start your timer
+## What you can do
 
-The dashboard opens on **Home**. To begin a real focus session:
+| Area | What it includes |
+|---|---|
+| **Focus sessions** | Countdown timers, Flowtime, warm-up, focus profiles, session goals, and pause-aware timing |
+| **Windows app control** | Process monitoring, blocked-app rules, an allowlist, and an executable picker |
+| **Website controls** | Domain blocklists, strict allowlist mode, keyword rules, Safe Search host rules, and optional DNS/proxy filtering |
+| **Phone accountability** | QR pairing, Android app-switch detection, pickup-like movement alerts, voice reminders, and vibration |
+| **Breaks and recovery** | Scheduled protected rests, a final rest, Spotify desktop support, and session recovery |
+| **Study workflow** | Daily priorities, weekly planning prompts, an if-then plan, Parking Lot, Active Recall, and a spaced review queue |
+| **Progress** | Focus-time summaries, completed sessions, task progress, and session history |
+| **Personalisation** | Focus sounds, reminder text, alert intervals, profiles, and saved preferences |
 
-1. In **Set your timer**, enter a short goal such as "Solve 10 algebra questions".
-2. Choose a profile: **Gentle Flow**, **Deep Lock**, or **Exam Crunch**.
-3. Select a duration: **5 min**, **Flowtime**, **50 min**, **90 min**, **2 hours**, or **3 hours**. You can also enter a custom number of minutes.
-4. Scroll only if needed, then press **START FOCUS SESSION** directly under the duration controls.
-5. StudyLock applies the selected protection layers and opens its maximised focus window. You can switch to configured allowed apps or minimise the focus window to the notification area while the session keeps running. When the session ends, it runs the configured recall/recovery flow.
+The desktop dashboard is organised into **Home**, **Focus**, **Websites & apps**, **Phone companion**, **Statistics**, **Daily plan**, **Review plan**, and **Protection** areas.
 
-**Tip:** use 5 minutes for a quick test before trying a long session. Flowtime is intended for a session without a fixed countdown. The **Focus** page contains additional session-behaviour options; **Websites & apps**, **Phone companion**, and **Protection** contain the corresponding rules.
+## Install on Windows
 
-## Install on Windows — no CMD needed for normal use
+The Windows workflow builds two ways to run StudyLock:
 
-The Windows workflow packages StudyLock as a windowed executable and an Inno Setup installer.
+- **StudyLockSetup.exe** — standard installer with Start-menu and desktop shortcuts.
+- **StudyLock.exe** — portable executable.
 
-1. Open the repository's [GitHub Actions](https://github.com/pratiksolanki8080-commits/StudyLock/actions).
-2. Open the latest **Windows desktop package** workflow run.
-3. Download the **StudyLock-Windows** artifact and extract it.
-4. Run **StudyLockSetup.exe** and complete the installer.
-5. Start **StudyLock** from the desktop shortcut or Start menu.
+### Download the installer
 
-After installation, launch it from the desktop shortcut or Start menu. You do not need to open PowerShell or CMD every time. Windows may show a UAC prompt because system-level website protections need administrator access.
+1. Open the [Windows desktop package workflow](https://github.com/pratiksolanki8080-commits/StudyLock/actions/workflows/windows-package.yml).
+2. Select **Run workflow** and choose the `main` branch.
+3. Open the completed workflow run.
+4. Download and extract the **StudyLock-Windows** artifact.
+5. Run `StudyLockSetup.exe` and follow the installer.
+6. Launch StudyLock from the Start menu or desktop shortcut.
 
-**Window behaviour:** The active focus screen is a normal maximised Windows window with its own **Minimize to tray** button in the top-right. The standard Windows minimise button and window **X** also hide it to the notification area during a session; they do not stop the timer. Right-click the StudyLock tray icon and choose **Show StudyLock focus screen** to restore it. This lets you switch to your configured allowed apps without a fullscreen StudyLock window covering them. The timer and process/network/phone rules continue while StudyLock is hidden. A scheduled protected rest brings the rest screen forward, then returns StudyLock to the tray if it was hidden before the rest. There is no floating timer/pill bar. Closing the setup dashboard with **X** still quits that dashboard.
+The artifact also contains the portable executable and the emergency recovery files. GitHub Actions artifacts are retained for **30 days**, so download the build while it is available.
 
-A portable `StudyLock.exe` is included in the same artifact for users who prefer not to install it.
+### First launch
 
-## Android companion APK
+Windows may display a User Account Control prompt. StudyLock needs elevated permissions for system-level website protection and some app-control operations. The installer is not currently code-signed, so Windows SmartScreen may also show an unknown-publisher warning.
 
-The Android project is in `android/`. The **Android companion APK** workflow builds an installable debug APK.
+Once installed, launch StudyLock normally from its shortcut. **You do not need to open CMD or PowerShell every time.**
 
-1. Open [GitHub Actions](https://github.com/pratiksolanki8080-commits/StudyLock/actions) and open the latest **Android companion APK** workflow run.
-2. Download the **StudyLock-Android-APK** artifact and extract `app-debug.apk`.
-3. Install the APK on your Android phone. Android may ask you to allow installation from the browser or file manager you used.
-4. Open StudyLock and grant **Usage Access**. Allow notifications so Android can show the ongoing monitoring notification.
-5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
-6. Scan the QR code with the phone camera and open the browser page.
-7. Tap **Open Android companion**.
-8. In the APK, tap **Start phone monitoring**. StudyLock then requests Android screen pinning automatically; follow the Android system prompt if it appears.
+During an active session, the focus window can be minimised to the notification area. The timer and configured protections continue running. Use the StudyLock tray icon to show the focus window again. Scheduled protected rests can bring the rest panel forward temporarily.
 
-### Android accountability alerts
+## Install the Android companion
 
-When enabled in the desktop app, the Android companion can:
+The Android app is a separate native application in the `android/` directory. It is distributed as a debug APK for direct installation; it is not a Play Store release.
 
-- Detect when another app comes to the foreground using Android Usage Access.
-- Detect substantial phone movement while the screen is off using the accelerometer.
-- Report the distraction to the PC so the Windows timer can pause.
-- Repeat the configured spoken accountability lines and escalating vibration until the user returns to StudyLock.
-- Keep a visible foreground-service notification while monitoring.
+### Download and install
 
-The default voice reminders are neutral: **“Return to StudyLock.”** and **“Your focus session is still running. Return to StudyLock.”** You can customise both lines, the alert interval, voice and vibration in the desktop app. Sound loudness is still bounded by the phone's TTS/audio settings and vibration hardware; the app does not silently override the phone's system volume.
+1. Open the [Android companion APK workflow](https://github.com/pratiksolanki8080-commits/StudyLock/actions/workflows/android-companion.yml).
+2. Select **Run workflow** on the `main` branch.
+3. Open the completed run and download the **StudyLock-Android-APK** artifact.
+4. Extract `app-debug.apk` and install it on your Android phone.
+5. When Android asks, allow installation from the browser or file manager you used.
+6. Open StudyLock and grant **Usage Access** and **Notifications**.
+7. For more reliable background operation, set StudyLock to **Unrestricted** or **Don't optimise** in Android battery settings, where that option is available.
 
-**Important Android limitation:** the APK automatically requests screen pinning when monitoring starts, but Android may show its own confirmation and a normal pinned app can still be unpinned by the device owner. The app cannot silently prevent Usage Access from being revoked, force-stop, uninstall or entry to system Settings. Fully enforced Lock Task mode requires the phone to be deliberately provisioned as a device-owner/dedicated device; this ordinary consumer APK does not claim that authority. For more reliable background monitoring, open Android's battery-optimisation settings and set StudyLock to **Unrestricted** / **Don't optimise** where the manufacturer provides that option. Android and OEM power management can still impose limits.
+The artifact is retained for **30 days**.
 
-## Phone pairing: browser mode
+### Pair it with Windows
 
-The QR browser companion remains available without installing the APK. It mirrors the Windows timer and reports when the page is hidden or the phone disconnects. It is useful for iPhone and Android users who do not install the companion.
+1. Connect the PC and phone to the same Wi-Fi network.
+2. Start a Windows session with **Enable Wi-Fi QR phone companion** turned on.
+3. Scan the QR code displayed by StudyLock.
+4. Open the pairing page and tap **Open Android companion**.
+5. In the Android app, tap **Start phone monitoring** and follow the Android screen-pinning prompt if it appears.
 
-A browser tab cannot take control of the phone operating system. On Android, app pinning can add friction; on iPhone, Guided Access can add friction. Those operating-system features must be enabled by the user.
+StudyLock displays an ongoing Android notification while its monitoring service is active. The phone must remain reachable over the local network for live PC synchronisation.
 
-## Focus session features
+## Start your first session
 
-- Countdown sessions, Flowtime and a short warmup.
-- Gentle Flow, Deep Lock and Exam Crunch starting profiles.
-- Windows process monitoring, app allowlists and blocked app names, with an EXE file picker in the UI.
-- Website blocklists, strict allowlist mode, keyword filters and Safe Search host rules.
-- Optional CleanBrowsing Family DNS and local proxy filtering.
-- QR phone timer sync, pause-on-breach and optional legacy ADB bridge.
-- Focus sound presets, if-then plan, personal stake and an urge gate.
-- Parking Lot for distracting thoughts, Active Recall checkpoint, session history and recovery breaks.
-- Configurable protected short breaks during a focus session (for example, 5 minutes after every 30 focus minutes).
-- During protected rest, the focus timer pauses but Windows app/site rules and phone monitoring remain active. The rest panel covers the StudyLock focus window only; it has no games or free-use unlock path. Spotify desktop is the one temporary app exception.
-- Optional protected final rest before the focus session unlocks. Flowtime uses a recommended rest length based on focused time.
-- Session persistence and sign-in resume.
+1. Open **Home** and enter a specific goal, such as *Complete 10 practice questions*.
+2. Choose a profile:
+   - **Gentle Flow** — a lighter starting setup.
+   - **Deep Lock** — a more restrictive focus setup.
+   - **Exam Crunch** — a structured, exam-oriented setup.
+3. Choose a preset duration, Flowtime, or a custom countdown.
+4. Configure allowed apps, blocked websites, and phone monitoring as needed.
+5. Select **Start Focus Session**.
 
-## Daily goals and accountability
+Start with a five-minute test session before enabling long blocks or multiple system-protection layers. Confirm that your allowed apps work as expected and that you can end a test session cleanly.
 
-When StudyLock opens, it asks for today's 1–5 priorities if no plan has been saved for that date. Each task can be checked off on the Home dashboard; completed tasks turn sage green and keep a completion timestamp. The dashboard shows today's focused minutes, session count, task completion, and the current week's focus total.
+### During a session
 
-The **Daily plan** page lets you choose weekly study days and a 24-hour start/end window. While StudyLock remains open or minimised in the notification area, it checks those times and prompts for the daily plan or end-of-day review. If it was closed at the end of the day, an unfinished previous-day review is shown the next time the app opens. These reminders do not launch a focus lock automatically.
+- Use the **Minimize to tray** control when you need to work in an allowed app.
+- Use **Ctrl+J** to open the Parking Lot while a session is running.
+- Add an if-then response for common distractions before starting.
+- Use the Active Recall checkpoint to record what you should retrieve from memory.
+- Review completed sessions and upcoming recall topics from the dashboard.
 
-The daily check-in includes an optional accountability partner and the prompt **“If I don't complete a task, I will…”**. This is saved locally; StudyLock does not automatically contact or message the person. The existing **“When I feel the urge to quit”** if-then field remains separate and is still used by the focus session.
+### Protected rests and Spotify
 
-The end-of-day review asks what helped or got in the way and asks for tomorrow's first step. Tasks, study-session start/end timestamps, minutes, completion state and reflections are stored locally under `%LOCALAPPDATA%\\StudyLock\\daily_plan.json`.
+StudyLock can schedule a short protected rest after a chosen amount of focus time, plus an optional final rest before the session unlocks. During a protected rest, the focus countdown pauses while the configured website, app, and phone protections remain active.
 
-## Protected short breaks and Spotify
+The rest screen is not a general-purpose unlock or game screen. Spotify desktop can be opened as a temporary rest exception. At the end of the rest, StudyLock attempts to pause a playing native Spotify media session; browser-based Spotify may need to be paused manually.
 
-Open **Home → Breaks & recovery** or select **Focus** in the left sidebar. Under **Breaks & recovery**, enable **Enable automatic protected short rests**, set **Focus minutes between short rests** (default 30) and **Short protected rest** (default 5). The optional final protected rest is configured immediately below (default 8 minutes). For a 60-minute countdown, the expected sequence is 30 minutes of focus, 5 minutes of protected rest, then the remaining 30 minutes of focus, followed by the final rest before unlocking. The focus screen also displays a live **NEXT PROTECTED REST IN** countdown while short rests are enabled.
+### Daily planning and spaced review
 
-The rest screen is a protected panel inside the normal maximised focus window. It pauses the focus countdown, but keeps the site's proxy/host rules, app allowlist/process watcher and phone monitoring active. It does not open the old Break Arena, games or a free-use desktop. If the focus window was hidden in the tray, the rest temporarily brings it forward and hides it again when the short rest ends. The user can return to focus early; otherwise the rest ends automatically.
+The Daily plan supports 1–5 priorities, weekly study days, a study-time window, an optional accountability partner, and an end-of-day reflection. These are prompts and reminders; they do **not** automatically start a focus lock.
 
-The **Parking Lot** is opened with the focus-window header button or **Ctrl+J**. The shortcut is global while the session is running, including while you are in an allowed app or StudyLock is hidden in the tray. The independent Parking Lot window remains open after **Save thought**, shows recently saved items, and displays an explicit save confirmation. Use **Done**, **Esc**, or the window close button to dismiss it.
+Active Recall notes can enter a local review queue. The default retrieval intervals are **1, 3, 7, and 14 days**. Mark a topic as recalled to advance it, or as needing practice to bring it back sooner.
 
-**Spotify:** choose **Open Spotify** on the protected-rest screen. StudyLock asks Windows to open the native Spotify desktop app through its registered URI (without launching CMD or PowerShell). If Windows has no Spotify URI association, it falls back to Spotify's web player. During rest, Spotify's delivery domains are temporarily added to the local strict allowlist, then removed when focus resumes. The app allowlist temporarily permits `Spotify.exe` only if the user has not explicitly blocked it.
+## How phone monitoring works
 
-At rest end, StudyLock attempts to pause only a playing native Spotify media session and waits for the Windows result. Other media apps are not paused. Spotify Web Player is identified as browser media and cannot safely be paused without also affecting unrelated browser tabs; it may need manual pause. The separate **Pause currently playing media when a block starts** option still pauses any active Windows media at focus start, if enabled.
+StudyLock offers two phone modes:
 
-## Memory & review planner
-
-When a completed session saves an active-recall note, StudyLock adds the topic to a local review queue. The default self-test intervals are 1, 3, 7 and 14 days. Mark **I recalled it** to progress to the next interval, or **Needs practice** to bring it back the next day. Try to retrieve the concept before opening the note. These are useful defaults, not a universal optimal schedule; adjust based on how difficult retrieval feels.
-
-The product uses self-set goals, concrete if-then plans, progress feedback without shame-based streak loss, active recall and distributed practice. It is designed to support sustainable study habits and learning, not compulsive app use.
-
-Evidence informing these choices:
-- [The science of effective learning with spacing and retrieval practice — Nature Reviews Psychology (2022)](https://www.nature.com/articles/s44159-022-00089-1)
-- [The Distributed Practice Effect on Classroom Learning — meta-analytic review (2025)](https://pmc.ncbi.nlm.nih.gov/articles/PMC12189222/)
-- [Implementation intentions: meta-analysis of 642 tests (2024)](https://doi.org/10.1080/10463283.2024.2334563)
-- [Self-determination-theory interventions in education — systematic review and meta-analysis (2024)](https://doi.org/10.1016/j.lmot.2024.102015)
-- [Digital behavior-change intervention designs for habit formation — systematic review (2024)](https://www.jmir.org/2024/1/e54375/)
-
-## What the protection layers can and cannot do
-
-StudyLock aims to create meaningful friction and enforce the rules it can control. It is not kernel-level software and should not be described as tamper-proof.
-
-| Layer | Purpose | Limitation |
+| Mode | What it can detect | What it cannot do |
 |---|---|---|
-| Windows process watcher | Closes configured distracting processes | An administrator can stop or bypass user-mode monitoring |
-| Windows focus overlay and hotkey suppression | Keeps the session visible and discourages early exit | Not a secure Windows kiosk |
-| Hosts file | Redirects configured domains | Administrators, VPNs and alternate network paths can bypass it |
-| Family DNS | Applies DNS filtering to known adapters | DoH, VPNs and other DNS paths may bypass it |
-| Local proxy | Filters supported proxy-aware traffic | Apps that ignore the system proxy may not be filtered; HTTPS paths are not decrypted |
-| QR browser companion | Detects tab visibility and connection loss | Cannot lock the mobile operating system |
-| Android native companion | Detects app changes and pickup-like movement and alerts the user | Requires permissions and a running foreground service; it does not make the phone kiosk-locked |
+| **QR browser companion** | Browser-page visibility changes and loss of connection | It cannot see which other phone app is open or control the mobile OS |
+| **Native Android companion** | Foreground app changes through Usage Access and pickup-like movement through the accelerometer | It cannot silently control Android, prevent uninstalling, or enforce kiosk mode on an ordinary phone |
 
-## Recovery and safety
+When the Android companion detects a configured distraction, it can report the event to Windows, pause the desktop timer, and play the configured voice reminder with vibration. Pickup detection is motion-based; it may miss gentle handling or react to other movement.
 
-Use the normal end-session flow whenever possible. StudyLock saves proxy and DNS backups under:
+The browser companion remains useful when the native APK is not installed. On iPhone, use the browser mode with an iOS feature such as Guided Access if you want additional friction.
+
+## Privacy, security, and limitations
+
+StudyLock is a local-first desktop/phone tool. No StudyLock account is required. The Windows app and Android companion pair over the local network; preferences, daily plans, statistics, session records, and network-recovery snapshots are stored on the PC.
+
+**StudyLock is not tamper-proof.** Its protections create friction and manage settings available to ordinary desktop software. They do not replace operating-system security controls or supervised-device management.
+
+| Protection | Intended use | Important limitation |
+|---|---|---|
+| Windows process watcher | Detect and close configured distracting apps | A user with administrator access can stop or bypass user-mode monitoring |
+| Focus window and hotkeys | Keep the session visible and discourage casual exits | This is not a secure Windows kiosk |
+| Hosts-file rules | Block configured domains through Windows name resolution | Administrators, VPNs, alternate DNS, and other network paths may bypass them |
+| Optional Family DNS | Filter DNS requests on supported network adapters | DNS-over-HTTPS, VPNs, and other DNS routes may bypass filtering |
+| Local proxy | Filter supported proxy-aware traffic | Apps that ignore the system proxy may not be filtered; HTTPS traffic is not decrypted |
+| QR browser companion | Detect a hidden or disconnected browser session | A browser page cannot monitor the whole phone |
+| Native Android companion | Detect selected app changes and pickup-like movement | Requires permissions and a running service; Android can stop, unpin, or uninstall an ordinary app |
+
+### Android permissions and user control
+
+- **Usage Access** is used to detect foreground app changes.
+- **Notifications** support the visible ongoing monitoring notification.
+- **Battery settings** may need adjustment to reduce background restrictions.
+- **Screen pinning** is requested through Android's own system prompt. The device owner can exit ordinary screen pinning.
+
+A true enforced Android kiosk requires deliberate device-owner provisioning. StudyLock does not secretly enable that capability and cannot prevent the device owner from opening Settings, revoking permissions, force-stopping, or uninstalling the app. Voice loudness and vibration strength also depend on Android settings and the phone's hardware.
+
+### Before relying on a long session
+
+Test the app on the Windows PC and Android phone you intend to use. Check app switching, QR reconnection, screen-off monitoring, battery behaviour, and network restoration. Automated CI checks validate compilation, imports, regression tests, and build workflows; they cannot guarantee identical behaviour across every Windows configuration or Android manufacturer.
+
+## Network recovery
+
+StudyLock may change the Windows hosts file, proxy, or DNS settings when the corresponding protection is enabled. It saves recovery information under:
 
 `%LOCALAPPDATA%\StudyLock`
 
-**Do not delete that folder while StudyLock may have changed network settings.** The backup files may be needed to restore the previous proxy and DNS configuration after a crash or forced shutdown.
+**Do not delete this folder while StudyLock may have active or unrestored network protections.** The saved snapshots may be needed to restore your previous settings.
 
-The hosts-file entries are scoped between:
+If StudyLock crashes and websites or network access appear restricted:
 
-`# BEGIN STUDYLOCK`
+1. Use the normal end-session flow if StudyLock is still responsive.
+2. Otherwise, open **StudyLock Emergency Restore** from the Windows Start menu or the installer's `Recovery` folder.
+3. Run `Run-StudyLock-Emergency-Restore.bat` as administrator.
+4. Read the result shown by the recovery window before testing your connection again.
 
-and
+The recovery utility restores only valid saved StudyLock proxy/DNS snapshots and removes only the marked StudyLock block from the hosts file. It preserves backups when restoration fails. It does not reset Winsock, change Wi-Fi settings, or replace your DNS with a public resolver.
 
-`# END STUDYLOCK`
+The StudyLock hosts-file section is marked by:
 
-Unrelated hosts-file entries are not part of the StudyLock block.
+```text
+# BEGIN STUDYLOCK
+...
+# END STUDYLOCK
+```
 
-If StudyLock crashes and networking or website access appears restricted, use the bundled **StudyLock Emergency Restore** utility. After installing StudyLock, find it in the Windows Start menu or under `Recovery` inside the StudyLock installation folder. The utility restores only valid saved proxy/DNS snapshots, removes only the marked StudyLock hosts block, and keeps backups when restoration fails. It does not reset Winsock or replace DNS with a public resolver. A copy of the recovery scripts and instructions is also included in the Windows build artifact.
+Entries outside that section are not part of the StudyLock block.
 
-## Development
+## Build from source
 
-Python 3.10 or newer is required. Install application dependencies with:
+### Windows desktop
+
+Requirements: Windows, Python 3.10 or newer, and the dependencies in `requirements.txt`.
 
 ```powershell
 py -m pip install -r requirements.txt
 py studylock.py
 ```
 
-For development, the legacy configuration window remains available with:
+To open the legacy setup interface:
 
 ```powershell
 py studylock.py --legacy-ui
 ```
 
-The normal end-user workflow is the packaged Windows installer above. CI checks Python compilation, imports and regression tests. Separate GitHub Actions workflows build the Windows desktop package and Android debug APK.
+Run the regression tests with:
+
+```powershell
+py -m unittest discover -s tests -v
+```
+
+The Windows packaging workflow installs the build dependencies from `requirements-build.txt`, creates a windowed PyInstaller executable, compiles the Inno Setup installer, and uploads the installer, portable executable, and recovery utility.
+
+### Android companion
+
+Requirements: JDK 17 and Gradle 8.9.
+
+From the repository root:
+
+```powershell
+cd android
+gradle --no-daemon :app:assembleDebug
+```
+
+The debug APK is generated at:
+
+`android/app/build/outputs/apk/debug/app-debug.apk`
+
+### Continuous integration
+
+GitHub Actions provides separate workflows for Python checks, the Windows desktop package, and the Android companion APK.
+
+The Python workflow compiles the Python files, imports the main application modules, and runs the regression test suite. The Windows workflow validates the recovery PowerShell script and builds the installer. The Android workflow assembles the debug APK.
+
+## Project structure
+
+```text
+StudyLock/
+├── android/                 # Native Android companion
+├── assets/                  # Logo and application assets
+├── installer/               # Inno Setup installer definition
+├── studylock/               # Desktop application modules
+├── tests/                   # Python regression tests
+├── tools/                   # Icon generation and recovery utilities
+├── .github/workflows/       # CI and packaging workflows
+├── studylock.py             # Desktop application entry point
+├── requirements.txt         # Runtime dependencies
+└── requirements-build.txt   # Packaging dependencies
+```
+
+## Contributing and support
+
+Bug reports and focused improvement proposals are welcome. When opening an issue, include:
+
+- Windows version and Android device/model, if relevant.
+- Whether you installed the packaged build or ran from source.
+- The steps that reproduce the problem.
+- Relevant logs or screenshots, with personal information removed.
+
+For network-related problems, do not delete the StudyLock data folder or its recovery snapshots before troubleshooting.
 
 ---
 
-**StudyLock** · Built for focused work.
+<div align="center">
+
+**StudyLock**  
+*Protect the time you set aside for your future.*
+
+</div>
