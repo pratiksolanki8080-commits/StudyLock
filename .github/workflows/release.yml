@@ -65,7 +65,7 @@ jobs:
       - name: Prepare release files and SHA-256 checksums
         shell: bash
         env:
-          RELEASE_TAG: \${{ inputs.tag_name || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
         run: |
           set -euo pipefail
 
@@ -106,9 +106,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: \${{ inputs.tag_name || github.ref_name }}
-          target_commitish: \${{ github.sha }}
-          name: StudyLock \${{ inputs.tag_name || github.ref_name }}
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: StudyLock ${{ inputs.tag_name || github.ref_name }}
           body_path: release-assets/release-notes.md
           files: |
             release-assets/StudyLockSetup.exe
