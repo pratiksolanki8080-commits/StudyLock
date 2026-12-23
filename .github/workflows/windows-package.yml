@@ -69,6 +69,26 @@ jobs:
           Copy-Item "dist/recovery/EMERGENCY-RESTORE-README.txt" "dist/portable/recovery/"
           Compress-Archive -Path "dist/portable/*" -DestinationPath "dist/StudyLock-Portable-Windows.zip" -Force
 
+      - name: Verify portable ZIP contains the application and recovery utility
+        shell: pwsh
+        run: |
+          $verifyDir = Join-Path $env:RUNNER_TEMP "StudyLock-Portable-Verify"
+          if (Test-Path $verifyDir) { Remove-Item $verifyDir -Recurse -Force }
+          Expand-Archive -LiteralPath "dist/StudyLock-Portable-Windows.zip" -DestinationPath $verifyDir
+          $required = @(
+            "StudyLock.exe",
+            "recovery/StudyLock-Emergency-Restore.ps1",
+            "recovery/Run-StudyLock-Emergency-Restore.bat",
+            "recovery/EMERGENCY-RESTORE-README.txt"
+          )
+          foreach ($relativePath in $required) {
+            $windowsPath = $relativePath.Replace("/", "\\")
+            $candidate = Join-Path $verifyDir $windowsPath
+            if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) {
+              throw "Portable ZIP is missing required file: $relativePath"
+            }
+          }
+
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
