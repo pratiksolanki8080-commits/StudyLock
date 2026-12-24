@@ -54,6 +54,14 @@ These are actual desktop views captured with sample data on a virtual Linux disp
 
 For longer sessions, try 25 minutes or open-ended Flowtime. Use **Alt+1** through **Alt+8** to navigate the numbered dashboard. Exam Crunch requests phone pairing. If Wi-Fi fails, an offline option asks for confirmation after 15 seconds.
 
+### Allow a Microsoft Store app such as ChatGPT
+
+Before starting a session, open the app. Press **Ctrl+Shift+Esc** to open Task Manager. Right-click the app process and choose **Go to details** to find its executable name.
+
+In StudyLock, open **Websites & apps → Allowed applications** and type the name on its own line, for example `ChatGPT.exe`. Keep your other entries. Remove any matching entry from **Blocked applications**. You can skip the file picker.
+
+If the app opens but cannot connect, check **Allowed websites** separately. For ChatGPT, start with `chatgpt.com`, `openai.com`, `oaistatic.com` and `oaiusercontent.com`, one per line. StudyLock matches subdomains automatically. Sign-in and other features may need more entries from [OpenAI's network guide](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps).
+
 ## StudyLock Wrapped
 
 <img src="assets/screenshots/wrapped-sample.png" width="340" alt="Example weekly focus report with daily minutes, streak, tasks and alerts" />
