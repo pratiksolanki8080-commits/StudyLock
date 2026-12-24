@@ -1,16 +1,37 @@
 <div align="center">
 
-<img src="assets/studylock-logo.webp" alt="StudyLock logo" width="168" />
+<img src="assets/studylock-logo.webp" alt="StudyLock logo" width="156" />
 
 # StudyLock
 
-**A desktop-first focus system with a native Android accountability companion.**
+[![Latest Release](https://img.shields.io/github/v/release/pratiksolanki8080-commits/StudyLock?label=latest%20release)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%2B%20Android-355E4B)
+[![License: MIT](https://img.shields.io/github/license/pratiksolanki8080-commits/StudyLock)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/pratiksolanki8080-commits/StudyLock/python-checks.yml?branch=main&label=CI)](https://github.com/pratiksolanki8080-commits/StudyLock/actions/workflows/python-checks.yml)
 
-*Focus with intention. Keep the phone honest. Finish the block.*
+**Put your phone down. Make the time you study count.**
+
+StudyLock is a free, open-source Windows focus blocker. Pair the Android companion over Wi-Fi and a pickup or app switch can pause your PC timer.
+Use Countdown or Flowtime, take protected breaks with Spotify, park thoughts with **Ctrl+J**, and revisit what you learned with Active Recall. The installer and portable ZIP include Emergency Network Restore.
+
+[Download](#download) · [First session](#quick-start-set-and-start-your-timer) · [Android setup](#android-companion-apk)
 
 </div>
 
----
+## Download
+
+[![Windows installer](https://img.shields.io/badge/Windows-Install_StudyLock-315540?style=for-the-badge)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe)
+[![Standalone EXE](https://img.shields.io/badge/Windows-Run_EXE-526957?style=for-the-badge)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe)
+[![Android APK](https://img.shields.io/badge/Android-Get_APK-856024?style=for-the-badge)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)
+
+**Choose one Windows download.** The Android app is optional. [View the latest release](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest) or [download SHA-256 checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/SHA256SUMS.txt).
+
+| Download | How to get started |
+|---|---|
+| [StudyLockSetup.exe](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · **Recommended** | Download the installer, approve the Windows prompt, then open StudyLock from Start. Includes recovery tools. |
+| [StudyLock.exe](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) | Download, run and approve the Windows prompt. This single file omits the separate emergency scripts. |
+| [StudyLock-Portable-Windows.zip](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Portable-Windows.zip) | Extract the ZIP, keep the recovery folder beside the EXE, then run StudyLock.exe. |
+| [StudyLock-Android.apk](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk) | Install on Android 8+, grant Usage Access and notifications, then [pair over Wi-Fi](#android-companion-apk). |
 
 ## The experience
 
@@ -39,26 +60,16 @@ The dashboard opens on **Home**. To begin a real focus session:
 
 ## Install on Windows — no CMD needed for normal use
 
-The Windows workflow packages StudyLock as a windowed executable and an Inno Setup installer.
-
-1. Open the repository's [GitHub Actions](https://github.com/pratiksolanki8080-commits/StudyLock/actions).
-2. Open the latest **Windows desktop package** workflow run.
-3. Download the **StudyLock-Windows** artifact and extract it.
-4. Run **StudyLockSetup.exe** and complete the installer.
-5. Start **StudyLock** from the desktop shortcut or Start menu.
+Download **StudyLockSetup.exe**, run it and follow the setup wizard.
 
 After installation, launch it from the desktop shortcut or Start menu. You do not need to open PowerShell or CMD every time. Windows may show a UAC prompt because system-level website protections need administrator access.
 
 **Window behaviour:** The active focus screen is a normal maximised Windows window with its own **Minimize to tray** button in the top-right. The standard Windows minimise button and window **X** also hide it to the notification area during a session; they do not stop the timer. Right-click the StudyLock tray icon and choose **Show StudyLock focus screen** to restore it. This lets you switch to your configured allowed apps without a fullscreen StudyLock window covering them. The timer and process/network/phone rules continue while StudyLock is hidden. A scheduled protected rest brings the rest screen forward, then returns StudyLock to the tray if it was hidden before the rest. There is no floating timer/pill bar. Closing the setup dashboard with **X** still quits that dashboard.
 
-A portable `StudyLock.exe` is included in the same artifact for users who prefer not to install it.
-
 ## Android companion APK
 
-The Android project is in `android/`. The **Android companion APK** workflow builds an installable debug APK.
-
-1. Open [GitHub Actions](https://github.com/pratiksolanki8080-commits/StudyLock/actions) and open the latest **Android companion APK** workflow run.
-2. Download the **StudyLock-Android-APK** artifact and extract `app-debug.apk`.
+1. Download [StudyLock-Android.apk](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk).
+2. Connect your PC and phone to the same Wi-Fi network.
 3. Install the APK on your Android phone. Android may ask you to allow installation from the browser or file manager you used.
 4. Open StudyLock and grant **Usage Access**. Allow notifications so Android can show the ongoing monitoring notification.
 5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
@@ -168,7 +179,7 @@ and
 
 Unrelated hosts-file entries are not part of the StudyLock block.
 
-If StudyLock crashes and networking or website access appears restricted, use the bundled **StudyLock Emergency Restore** utility. After installing StudyLock, find it in the Windows Start menu or under `Recovery` inside the StudyLock installation folder. The utility restores only valid saved proxy/DNS snapshots, removes only the marked StudyLock hosts block, and keeps backups when restoration fails. It does not reset Winsock or replace DNS with a public resolver. A copy of the recovery scripts and instructions is also included in the Windows build artifact.
+If StudyLock crashes and networking or website access appears restricted, use the bundled **StudyLock Emergency Restore** utility. After installing StudyLock, find it in the Windows Start menu or under `Recovery` inside the StudyLock installation folder. The utility restores only valid saved proxy/DNS snapshots, removes only the marked StudyLock hosts block, and keeps backups when restoration fails. It does not reset Winsock or replace DNS with a public resolver. A copy of the recovery scripts and instructions is also included in the portable Windows ZIP.
 
 ## Development
 
@@ -185,7 +196,7 @@ For development, the legacy configuration window remains available with:
 py studylock.py --legacy-ui
 ```
 
-The normal end-user workflow is the packaged Windows installer above. CI checks Python compilation, imports and regression tests. Separate GitHub Actions workflows build the Windows desktop package and Android debug APK.
+The normal end-user workflow is the packaged Windows installer above. CI checks Python compilation, imports and regression tests. Separate GitHub Actions workflows build the Windows desktop package and Android APK.
 
 ---
 

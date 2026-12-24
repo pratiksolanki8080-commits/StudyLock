@@ -1,0 +1,128 @@
+name: Build and publish StudyLock release
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag to create or update (for example v1.1.0)"
+        required: true
+        default: "v1.1.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    # Bootstrap direct downloads on the initial release-workflow commit only.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.before == 'bae7b5d3c0e72416d5796bfea427942a0488644e' && github.event.head_commit.message == 'Publish StudyLock v1.1.0 downloads')
+    name: Python, regression, and workflow checks
+    uses: ./.github/workflows/python-checks.yml
+    permissions:
+      contents: read
+
+  windows:
+    name: Build Windows installer and portable package
+    needs: checks
+    uses: ./.github/workflows/windows-package.yml
+    permissions:
+      contents: read
+
+  android:
+    name: Build Android companion APK
+    needs: checks
+    uses: ./.github/workflows/android-companion.yml
+    permissions:
+      contents: read
+    secrets: inherit
+
+  publish:
+    name: Attach binaries to GitHub Release
+    needs:
+      - checks
+      - windows
+      - android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out release notes
+        uses: actions/checkout@v4
+
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: StudyLock-Windows
+          path: release-input/windows
+
+      - name: Download Android build
+        uses: actions/download-artifact@v4
+        with:
+          name: StudyLock-Android-APK
+          path: release-input/android
+
+      - name: Prepare release files and SHA-256 checksums
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.1.0' }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $RELEASE_TAG (expected vMAJOR.MINOR.PATCH)." >&2
+            exit 1
+          fi
+
+          mkdir -p release-assets
+          installer="$(find release-input/windows -type f -name 'StudyLockSetup.exe' -print -quit)"
+          standalone="$(find release-input/windows -type f -name 'StudyLock.exe' -print -quit)"
+          portable="$(find release-input/windows -type f -name 'StudyLock-Portable-Windows.zip' -print -quit)"
+          apk="$(find release-input/android -type f -name 'StudyLock-Android.apk' -print -quit)"
+
+          for item in "$installer" "$standalone" "$portable" "$apk"; do
+            if [[ -z "$item" || ! -s "$item" ]]; then
+              echo "A required release binary is missing or empty: $item" >&2
+              exit 1
+            fi
+          done
+
+          cp "$installer" release-assets/StudyLockSetup.exe
+          cp "$standalone" release-assets/StudyLock.exe
+          cp "$portable" release-assets/StudyLock-Portable-Windows.zip
+          cp "$apk" release-assets/StudyLock-Android.apk
+
+          sed "s/{{VERSION}}/$RELEASE_TAG/g" RELEASE_NOTES_TEMPLATE.md > release-assets/release-notes.md
+          (
+            cd release-assets
+            sha256sum \
+              StudyLock.exe \
+              StudyLockSetup.exe \
+              StudyLock-Portable-Windows.zip \
+              StudyLock-Android.apk \
+              > SHA256SUMS.txt
+          )
+
+          echo "Prepared release files:"
+          ls -lh release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.1.0' }}
+          target_commitish: ${{ github.sha }}
+          name: StudyLock ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.1.0' }}
+          body_path: release-assets/release-notes.md
+          files: |
+            release-assets/StudyLock.exe
+            release-assets/StudyLockSetup.exe
+            release-assets/StudyLock-Portable-Windows.zip
+            release-assets/StudyLock-Android.apk
+            release-assets/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: true

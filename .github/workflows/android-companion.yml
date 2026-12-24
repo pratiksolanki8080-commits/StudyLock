@@ -1,6 +1,7 @@
 name: Android companion APK
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     paths:
@@ -32,14 +33,81 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
+      - name: Detect optional Android release signing credentials
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || github.workflow == 'Build and publish StudyLock release'
+        id: signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          values=(
+            "$ANDROID_KEYSTORE_BASE64"
+            "$ANDROID_KEYSTORE_PASSWORD"
+            "$ANDROID_KEY_ALIAS"
+            "$ANDROID_KEY_PASSWORD"
+          )
+          present=0
+          complete=0
+          for value in "${values[@]}"; do
+            if [[ -n "$value" ]]; then present=$((present + 1)); fi
+          done
+          if [[ "$present" -eq 4 ]]; then
+            keystore="$RUNNER_TEMP/studylock-release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            if [[ ! -s "$keystore" ]]; then
+              echo "The configured Android keystore decoded to an empty file." >&2
+              exit 1
+            fi
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$keystore" >> "$GITHUB_OUTPUT"
+            echo "Android release signing is configured."
+          elif [[ "$present" -eq 0 ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "No Android signing secrets found; using the debug-signed APK fallback."
+          else
+            echo "Android signing secrets are only partially configured. Set all four secrets or remove the partial set." >&2
+            exit 1
+          fi
+
+      - name: Build signed Android release APK
+        if: steps.signing.outputs.configured == 'true'
+        run: gradle --no-daemon :app:assembleRelease
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Build debug-signed APK fallback
+        if: steps.signing.outputs.configured != 'true'
         run: gradle --no-daemon :app:assembleDebug
         working-directory: android
 
-      - name: Upload installable debug APK
+      - name: Stage APK with the stable release filename
+        shell: bash
+        env:
+          SIGNING_CONFIGURED: ${{ steps.signing.outputs.configured }}
+        run: |
+          set -euo pipefail
+          mkdir -p android/dist
+          if [[ "$SIGNING_CONFIGURED" == "true" ]]; then
+            source_apk="android/app/build/outputs/apk/release/app-release.apk"
+          else
+            source_apk="android/app/build/outputs/apk/debug/app-debug.apk"
+          fi
+          test -s "$source_apk"
+          cp "$source_apk" android/dist/StudyLock-Android.apk
+          ls -lh android/dist/StudyLock-Android.apk
+
+      - name: Upload installable Android APK
         uses: actions/upload-artifact@v4
         with:
           name: StudyLock-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/dist/StudyLock-Android.apk
           if-no-files-found: error
           retention-days: 30
