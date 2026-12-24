@@ -12,6 +12,12 @@ Start on Windows and pair your Android phone if you want pickup reminders.
 - Try Snake or a 30-second Aim Rush round during your final rest. The games close when the timer ends.
 - A required phone scan now has a 15-second confirmation before you can continue offline.
 
+## Signing status
+
+{{WINDOWS_SIGNING}}
+
+{{ANDROID_SIGNING}}
+
 ## Which File Should I Download?
 
 | File | Choose this when |

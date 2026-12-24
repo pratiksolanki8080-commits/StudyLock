@@ -77,6 +77,8 @@ jobs:
       - name: Prepare release files and SHA-256 checksums
         shell: bash
         env:
+          WINDOWS_SIGNED: ${{ secrets.WINDOWS_PFX_BASE64 != '' }}
+          ANDROID_SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
           RELEASE_TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.2.0' }}
         run: |
           set -euo pipefail
@@ -115,7 +117,11 @@ jobs:
           cp "$portable" release-assets/StudyLock-Portable-Windows.zip
           cp "$apk" release-assets/StudyLock-Android.apk
 
-          sed "s/{{VERSION}}/$RELEASE_TAG/g" RELEASE_NOTES_TEMPLATE.md > release-assets/release-notes.md
+          win="Windows builds are unsigned. Verify the checksums before opening them."
+          android="Android uses a debug signing key. An older installation may need to be removed before updating. Uninstalling clears local app data."
+          if [[ "$WINDOWS_SIGNED" == true ]]; then win="Windows executables are signed and timestamped."; fi
+          if [[ "$ANDROID_SIGNED" == true ]]; then android="Android uses the configured release key."; fi
+          sed -e "s/{{VERSION}}/$RELEASE_TAG/g" -e "s/{{WINDOWS_SIGNING}}/$win/g" -e "s/{{ANDROID_SIGNING}}/$android/g" RELEASE_NOTES_TEMPLATE.md > release-assets/release-notes.md
           (
             cd release-assets
             sha256sum \

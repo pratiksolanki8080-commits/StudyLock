@@ -9,12 +9,13 @@
 [![License: MIT](https://img.shields.io/github/license/pratiksolanki8080-commits/StudyLock)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/pratiksolanki8080-commits/StudyLock/python-checks.yml?branch=main&label=CI)](https://github.com/pratiksolanki8080-commits/StudyLock/actions/workflows/python-checks.yml)
 
-**Put your phone down. Make the time you study count.**
+**Pick up your phone. Watch your Windows study timer pause.**
 
-StudyLock is a free, open-source Windows focus blocker. Pair the Android companion over Wi-Fi and a pickup or app switch can pause your PC timer.
-Use Countdown or Flowtime, take protected breaks with Spotify, park thoughts with **Ctrl+J**, and revisit what you learned with Active Recall. The installer and portable ZIP include Emergency Network Restore.
+StudyLock is a free, open-source Windows focus blocker. Pair Android over Wi-Fi to pause a session when the companion detects pickup-like movement or an app switch.
 
-[Download](#download) · [First session](#quick-start-set-and-start-your-timer) · [Android setup](#android-companion-apk)
+Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotify breaks and review what you learned with Active Recall.
+
+[Downloads](#download) · [Demo](#screenshots--demo) · [First session](#first-session) · [Privacy](PRIVACY.md) · [Emergency Restore](#recovery-and-safety)
 
 </div>
 
@@ -33,30 +34,36 @@ Use Countdown or Flowtime, take protected breaks with Spotify, park thoughts wit
 | [StudyLock-Portable-Windows.zip](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Portable-Windows.zip) | Extract the ZIP, keep the recovery folder beside the EXE, then run StudyLock.exe. |
 | [StudyLock-Android.apk](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk) | Install on Android 8+, grant Usage Access and notifications, then [pair over Wi-Fi](#android-companion-apk). |
 
-## The experience
+The Windows installer and portable ZIP include Emergency Network Restore. Keep a copy available before turning on network filtering. Check the [release notes](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest) for signing details.
 
-StudyLock is a Windows desktop application for starting structured focus sessions, applying distraction rules, tracking time and recovering deliberately after a block. The default interface is a multi-page dashboard, not a command-line workflow.
+## Screenshots & Demo
 
-- **Home** — start a session quickly, choose a focus profile and duration, and set a clear goal.
-- **Focus** — configure recall checkpoints, recovery breaks, audio and an if-then plan.
-- **Websites & apps** — maintain a study allowlist and blocked sites, keywords and Windows processes.
-- **Phone companion** — pair with the QR browser view or use the separate Android APK.
-- **Statistics** — view weekly focus minutes, completed blocks and recent early exits.
-- **Protection** — manage hosts-file, DNS and proxy layers.
+![StudyLock dashboard walkthrough with sample data](assets/screenshots/demo.gif)
 
-The desktop interface uses the supplied StudyLock logo and a dark forest / sage / warm gold visual theme. Preferences are saved locally.
+[Home](assets/screenshots/home-dashboard.png) · [Focus settings](assets/screenshots/focus-session.png) · [Phone setup](assets/screenshots/phone-companion.png) · [Protection](assets/screenshots/protection.png) · [Statistics](assets/screenshots/statistics.png)
 
-## Quick start: set and start your timer
+These are actual desktop views captured with sample data on a virtual Linux display. Windows fonts may differ. The walkthrough shows the dashboard only.
 
-The dashboard opens on **Home**. To begin a real focus session:
+**Try it with sample data.** Open **StudyLock Demo** in the Windows Start menu after installing. You can explore every tab and try saving a weekly card. The demo uses temporary storage and disables real sessions. If you use the standalone EXE, run `StudyLock.exe --demo`.
 
-1. In **Set your timer**, enter a short goal such as "Solve 10 algebra questions".
-2. Choose a profile: **Gentle Flow**, **Deep Lock**, or **Exam Crunch**.
-3. Select a duration: **5 min**, **Flowtime**, **50 min**, **90 min**, **2 hours**, or **3 hours**. You can also enter a custom number of minutes.
-4. Scroll only if needed, then press **START FOCUS SESSION** directly under the duration controls.
-5. StudyLock applies the selected protection layers and opens its maximised focus window. You can switch to configured allowed apps or minimise the focus window to the notification area while the session keeps running. When the session ends, it runs the configured recall/recovery flow.
+## First session
 
-**Tip:** use 5 minutes for a quick test before trying a long session. Flowtime is intended for a session without a fixed countdown. The **Focus** page contains additional session-behaviour options; **Websites & apps**, **Phone companion**, and **Protection** contain the corresponding rules.
+1. Save open work. StudyLock can close apps on your blocklist. Open **Websites & apps** and allow the tools you need.
+2. For a first test, choose **Protection → Leave Windows network settings alone**. This skips hosts, Family DNS and proxy changes. Phone pairing and app rules are separate.
+3. Return with **Alt+1**. Enter a goal, choose **5 min** and press **Start Focus Session**. Review the confirmation before continuing.
+
+For longer sessions, try 25 minutes or open-ended Flowtime. Use **Alt+1** through **Alt+8** to navigate the numbered dashboard. Exam Crunch requests phone pairing. If Wi-Fi fails, an offline option asks for confirmation after 15 seconds.
+
+## StudyLock Wrapped
+
+<img src="assets/screenshots/wrapped-sample.png" width="340" alt="Example weekly focus report with daily minutes, streak, tasks and alerts" />
+
+Open **Statistics** to explore a 12-week activity grid and switch between this week and last week. Save the square card as a PNG if you want to share it. StudyLock never posts it automatically. Names, session titles, notes and websites stay off the image.
+
+A week starts on Monday. Sessions count on the date they end. Early exits contribute recorded minutes, while only completed sessions count as finished blocks. A streak counts consecutive days with study time and gives you until tonight to study today. Phone alerts can include connection loss or app switches.
+
+<details>
+<summary>Installation, phone pairing and Android permissions</summary>
 
 ## Install on Windows — no CMD needed for normal use
 
@@ -97,6 +104,11 @@ The QR browser companion remains available without installing the APK. It mirror
 
 A browser tab cannot take control of the phone operating system. On Android, app pinning can add friction; on iPhone, Guided Access can add friction. Those operating-system features must be enabled by the user.
 
+</details>
+
+<details>
+<summary>Session features, daily planning, breaks and Active Recall</summary>
+
 ## Focus session features
 
 - Countdown sessions, Flowtime and a short warmup.
@@ -126,11 +138,11 @@ The end-of-day review asks what helped or got in the way and asks for tomorrow's
 
 Open **Home → Breaks & recovery** or select **Focus** in the left sidebar. Under **Breaks & recovery**, enable **Enable automatic protected short rests**, set **Focus minutes between short rests** (default 30) and **Short protected rest** (default 5). The optional final protected rest is configured immediately below (default 8 minutes). For a 60-minute countdown, the expected sequence is 30 minutes of focus, 5 minutes of protected rest, then the remaining 30 minutes of focus, followed by the final rest before unlocking. The focus screen also displays a live **NEXT PROTECTED REST IN** countdown while short rests are enabled.
 
-The rest screen is a protected panel inside the normal maximised focus window. It pauses the focus countdown, but keeps the site's proxy/host rules, app allowlist/process watcher and phone monitoring active. It does not open the old Break Arena, games or a free-use desktop. If the focus window was hidden in the tray, the rest temporarily brings it forward and hides it again when the short rest ends. The user can return to focus early; otherwise the rest ends automatically.
+The rest screen is a protected panel inside the normal maximised focus window. It pauses the focus countdown, but keeps the site's proxy/host rules, app allowlist/process watcher and phone monitoring active. Short rests are game-free. The optional final rest offers Snake and Aim Rush. Games close at the rest deadline. If the focus window was hidden in the tray, the rest temporarily brings it forward and hides it again when the short rest ends. The user can return to focus early; otherwise the rest ends automatically.
 
 The **Parking Lot** is opened with the focus-window header button or **Ctrl+J**. The shortcut is global while the session is running, including while you are in an allowed app or StudyLock is hidden in the tray. The independent Parking Lot window remains open after **Save thought**, shows recently saved items, and displays an explicit save confirmation. Use **Done**, **Esc**, or the window close button to dismiss it.
 
-**Spotify:** choose **Open Spotify** on the protected-rest screen. StudyLock asks Windows to open the native Spotify desktop app through its registered URI (without launching CMD or PowerShell). If Windows has no Spotify URI association, it falls back to Spotify's web player. During rest, Spotify's delivery domains are temporarily added to the local strict allowlist, then removed when focus resumes. The app allowlist temporarily permits `Spotify.exe` only if the user has not explicitly blocked it.
+**Spotify:** choose **Open Spotify** on the protected-rest screen. StudyLock asks Windows to open the native Spotify desktop app through its registered URI (without launching CMD or PowerShell). A second click tries the Microsoft Store route first. If neither method works and your app rules allow a supported browser, StudyLock tries the web player. During rest, Spotify's delivery domains are temporarily added to the local strict allowlist, then removed when focus resumes. The app allowlist temporarily permits `Spotify.exe` only if the user has not explicitly blocked it.
 
 At rest end, StudyLock attempts to pause only a playing native Spotify media session and waits for the Windows result. Other media apps are not paused. Spotify Web Player is identified as browser media and cannot safely be paused without also affecting unrelated browser tabs; it may need manual pause. The separate **Pause currently playing media when a block starts** option still pauses any active Windows media at focus start, if enabled.
 
@@ -146,6 +158,8 @@ Evidence informing these choices:
 - [Implementation intentions: meta-analysis of 642 tests (2024)](https://doi.org/10.1080/10463283.2024.2334563)
 - [Self-determination-theory interventions in education — systematic review and meta-analysis (2024)](https://doi.org/10.1016/j.lmot.2024.102015)
 - [Digital behavior-change intervention designs for habit formation — systematic review (2024)](https://www.jmir.org/2024/1/e54375/)
+
+</details>
 
 ## What the protection layers can and cannot do
 
@@ -181,6 +195,17 @@ Unrelated hosts-file entries are not part of the StudyLock block.
 
 If StudyLock crashes and networking or website access appears restricted, use the bundled **StudyLock Emergency Restore** utility. After installing StudyLock, find it in the Windows Start menu or under `Recovery` inside the StudyLock installation folder. The utility restores only valid saved proxy/DNS snapshots, removes only the marked StudyLock hosts block, and keeps backups when restoration fails. It does not reset Winsock or replace DNS with a public resolver. A copy of the recovery scripts and instructions is also included in the portable Windows ZIP.
 
+Use the **Recovery** button on the dashboard to find these instructions offline. If an old DNS or proxy backup remains after an interrupted session, resolve it before starting a new one.
+
+## Help improve StudyLock
+
+[Report a reproducible problem](https://github.com/pratiksolanki8080-commits/StudyLock/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Review privacy](PRIVACY.md)
+
+If StudyLock helped you finish a study block, a GitHub star helps others discover it.
+
+<details>
+<summary>Developer setup and local tests</summary>
+
 ## Development
 
 Python 3.10 or newer is required. Install application dependencies with:
@@ -197,6 +222,10 @@ py studylock.py --legacy-ui
 ```
 
 The normal end-user workflow is the packaged Windows installer above. CI checks Python compilation, imports and regression tests. Separate GitHub Actions workflows build the Windows desktop package and Android APK.
+
+For a safe preview, run `py studylock.py --demo`. See the [contribution guide](CONTRIBUTING.md) for tests and release checks.
+
+</details>
 
 ---
 

@@ -1,0 +1,25 @@
+# StudyLock privacy guide
+
+StudyLock works without an account. The desktop application has no built-in cloud sync or automatic posting of weekly cards.
+
+## On your PC
+
+StudyLock stores session settings, schedules, goals, reflections, early-exit reasons, parked thoughts, recall notes and statistics under `%LOCALAPPDATA%\StudyLock`. Its daily log keeps up to 2,000 recent sessions. Treat these files as personal data. They are ordinary local files and can be read by people or software with access to your Windows account. The optional emergency password is for self-control. It does not encrypt these files.
+
+When the relevant rules are enabled, the desktop app checks process names and foreground window titles. It can close blocked processes. Save work before starting a session. Website features can modify the Windows hosts file, run a local proxy and change IPv4 DNS. Family DNS sends DNS lookups to CleanBrowsing. Your browser, network provider and external services such as Spotify have their own privacy practices.
+
+## On your phone and Wi-Fi
+
+Phone pairing is optional. The PC can open a local HTTP server and add a Windows firewall rule for pairing. Use a trusted private network. The QR code includes a session token. The connection is not encrypted. Keep the code, pairing URL and screenshots of them private.
+
+The Android companion uses Usage Access to detect app changes and motion sensors for pickup-like movement. Monitoring can report alerts and heartbeat status to the PC. The companion can receive timer state, session information, reminders and parked thoughts. Voice alerts may be audible to people nearby. Stop monitoring and revoke Usage Access in Android settings when you no longer need it.
+
+## What leaves your device
+
+Saving a card in Statistics creates a PNG at the location you choose. The image shows dates, daily minutes, streak, completed blocks, task counts and phone alert counts. It omits names, task text, websites and notes. A cloud-synced destination may upload the file automatically. You control whether to share it.
+
+## Removing data
+
+End your session and confirm normal connectivity first. If recovery is incomplete, keep the data folder and run Emergency Restore. Once recovery has succeeded and StudyLock has closed, you can remove local history, recall notes and preferences. Separately delete any exported cards. Clear the Android app's storage or uninstall it to remove its local state.
+
+When reporting a bug, leave out backup files, QR codes, passwords, network addresses and personal notes.

@@ -1,0 +1,26 @@
+name: Report a StudyLock problem
+description: Tell us what happened and how to reproduce it safely.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If networking is still restricted after a crash, close StudyLock and use Emergency Restore first. Keep the backups. Never post QR codes, pairing URLs, IP addresses or private notes.
+  - type: input
+    id: build
+    attributes:
+      label: StudyLock version and operating system
+      placeholder: v1.2.0, Windows 11 installer, Android 14
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, expected result and what actually happened
+      description: Include the active profile and relevant switches. Do not reproduce risky network changes.
+    validations:
+      required: true
+  - type: textarea
+    id: recovery
+    attributes:
+      label: Recovery result, if applicable
+      description: Summarize any error in your own words. Do not attach backups.
