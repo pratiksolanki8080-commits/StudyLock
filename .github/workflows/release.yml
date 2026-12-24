@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag to create or update (for example v1.1.0)"
+        description: "Release tag to create or update (for example v1.2.0)"
         required: true
-        default: "v1.1.0"
+        default: "v1.2.0"
         type: string
 
 permissions:
@@ -18,8 +18,10 @@ permissions:
 
 jobs:
   checks:
-    # Bootstrap direct downloads on the initial release-workflow commit only.
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.before == 'bae7b5d3c0e72416d5796bfea427942a0488644e' && github.event.head_commit.message == 'Publish StudyLock v1.1.0 downloads')
+    if: >-
+      github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') ||
+      (github.ref == 'refs/heads/main' && github.event.before == '3d0a093b729dc97b039f5114dd0337b621f76c3e'
+      && github.event.head_commit.message == 'Publish StudyLock v1.2.0')
     name: Python, regression, and workflow checks
     uses: ./.github/workflows/python-checks.yml
     permissions:
@@ -29,6 +31,9 @@ jobs:
     name: Build Windows installer and portable package
     needs: checks
     uses: ./.github/workflows/windows-package.yml
+    secrets:
+      WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+      WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
     permissions:
       contents: read
 
@@ -38,7 +43,11 @@ jobs:
     uses: ./.github/workflows/android-companion.yml
     permissions:
       contents: read
-    secrets: inherit
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   publish:
     name: Attach binaries to GitHub Release
@@ -68,7 +77,7 @@ jobs:
       - name: Prepare release files and SHA-256 checksums
         shell: bash
         env:
-          RELEASE_TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.1.0' }}
+          RELEASE_TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.2.0' }}
         run: |
           set -euo pipefail
 
@@ -77,6 +86,17 @@ jobs:
             exit 1
           fi
 
+          grep -Fq "AppVersion \"${RELEASE_TAG#v}\"" installer/StudyLock.iss
+          grep -Fq "versionName = \"${RELEASE_TAG#v}\"" android/app/build.gradle.kts
+          if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null; then
+            git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
+            test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA" || {
+              echo "Existing tag points at different source. Choose a new version." >&2
+              exit 1
+            }
+          elif [[ $? -ne 2 ]]; then
+            exit 1
+          fi
           mkdir -p release-assets
           installer="$(find release-input/windows -type f -name 'StudyLockSetup.exe' -print -quit)"
           standalone="$(find release-input/windows -type f -name 'StudyLock.exe' -print -quit)"
@@ -106,15 +126,17 @@ jobs:
               > SHA256SUMS.txt
           )
 
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          unzip -p "$portable" StudyLock.exe | cmp - "$standalone"
           echo "Prepared release files:"
           ls -lh release-assets
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.1.0' }}
+          tag_name: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.2.0' }}
           target_commitish: ${{ github.sha }}
-          name: StudyLock ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.1.0' }}
+          name: StudyLock ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.2.0' }}
           body_path: release-assets/release-notes.md
           files: |
             release-assets/StudyLock.exe

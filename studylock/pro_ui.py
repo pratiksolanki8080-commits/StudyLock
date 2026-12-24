@@ -112,6 +112,13 @@ class StudyLockDesktopApp:
     """Modern, navigable desktop setup. The existing session engine remains the source of enforcement."""
 
     def __init__(self) -> None:
+        # Screenshot capture runs against an isolated local data directory. In
+        # demo mode, never start tray/daily reminders or permit a real session.
+        self.demo_mode = os.environ.get("STUDYLOCK_DEMO_MODE", "").strip() == "1"
+        if sys.platform.startswith("linux") and self.demo_mode:
+            # Headless desktops may lack the bundled glyphs used for rounded corners.
+            from customtkinter.windows.widgets.core_rendering import DrawEngine
+            DrawEngine.preferred_drawing_method = "circle_shapes"
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("green")
         self.root = ctk.CTk()
@@ -120,7 +127,7 @@ class StudyLockDesktopApp:
         # Keep a sensible normal-size fallback, then maximize after Windows has
         # created/mapped the native window (calling state("zoomed") too early can
         # be ignored by Tk on some Windows setups).
-        self.root.minsize(760, 560)
+        self.root.minsize(850, 560)
         self.root.configure(fg_color=APP_BG)
         try:
             self.root.state("zoomed")
@@ -157,9 +164,10 @@ class StudyLockDesktopApp:
         self.root.after(0, self._maximize_dashboard)
         self.root.after(180, self._maximize_dashboard)
         self.root.after(800, self._maximize_dashboard)
-        self.root.after(250, self._start_tray_icon)
-        self.root.after(700, self._handle_daily_prompts)
-        self.root.after(60_000, self._poll_daily_schedule)
+        if not self.demo_mode:
+            self.root.after(250, self._start_tray_icon)
+            self.root.after(700, self._handle_daily_prompts)
+            self.root.after(60_000, self._poll_daily_schedule)
 
     def _var(self, key: str, default):
         if key not in self._vars:
@@ -173,15 +181,14 @@ class StudyLockDesktopApp:
     def _build_sidebar(self) -> None:
         side = ctk.CTkFrame(self.root, width=224, corner_radius=0, fg_color=SIDEBAR)
         side.grid(row=0, column=0, sticky="nsew")
-        side.grid_propagate(False)
-        side.grid_rowconfigure(8, weight=1)
+        side.pack_propagate(False)
 
         logo_box = ctk.CTkFrame(side, fg_color="transparent")
-        logo_box.pack(fill="x", padx=18, pady=(24, 16))
+        logo_box.pack(fill="x", padx=18, pady=(12, 2))
         try:
             raw = (_resource_path("assets", "studylock-logo.webp.b64")).read_text(encoding="ascii")
             logo = Image.open(BytesIO(base64.b64decode(raw))).convert("RGB")
-            self.logo_image = ctk.CTkImage(light_image=logo, dark_image=logo, size=(76, 76))
+            self.logo_image = ctk.CTkImage(light_image=logo, dark_image=logo, size=(48, 48))
             ctk.CTkLabel(logo_box, text="", image=self.logo_image).pack(anchor="w")
         except Exception:
             mark = ctk.CTkFrame(logo_box, width=64, height=64, corner_radius=18, fg_color=SAGE_DARK)
@@ -190,33 +197,27 @@ class StudyLockDesktopApp:
             ctk.CTkLabel(mark, text="S", text_color=SAGE, font=("Segoe UI", 32, "bold")).place(relx=.5, rely=.5, anchor="center")
 
         ctk.CTkLabel(logo_box, text="STUDYLOCK", text_color=TEXT, font=("Segoe UI", 18, "bold")).pack(anchor="w", pady=(10, 0))
-        ctk.CTkLabel(logo_box, text="FOCUS SYSTEM", text_color=GOLD, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(1, 0))
+        ctk.CTkLabel(logo_box, text="DEMO  /  SAMPLE DATA" if self.demo_mode else "STUDY DASHBOARD", text_color=GOLD, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(1, 0))
 
-        ctk.CTkLabel(side, text="WORKSPACE", text_color="#718176", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=22, pady=(18, 8))
-        for name, glyph, subtitle in [
-            ("Home", "◈", "Overview"),
-            ("Daily plan", "☑", "Goals & accountability"),
-            ("Focus", "◷", "Session setup"),
-            ("Review plan", "✦", "Spaced recall"),
-            ("Websites & apps", "⌘", "Distraction rules"),
-            ("Phone companion", "▣", "Android + QR"),
-            ("Statistics", "▥", "Your progress"),
-            ("Protection", "⛨", "Advanced controls"),
-        ]:
+        ctk.CTkLabel(side, text="WORKSPACE     ALT + 1–8", text_color=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=22, pady=(6, 4))
+        sections = ("Home", "Daily plan", "Focus", "Review plan", "Websites & apps",
+                    "Phone companion", "Statistics", "Protection")
+        for number, name in enumerate(sections, start=1):
             button = ctk.CTkButton(
-                side, text=f"   {glyph}    {name}", anchor="w", height=44,
+                side, text=f"  {number:02d}     {name}", anchor="w", height=37,
                 corner_radius=12, fg_color="transparent", hover_color=SURFACE_2,
                 text_color=TEXT, font=("Segoe UI", 12, "bold"),
                 command=lambda n=name: self.show_page(n),
             )
             button.pack(fill="x", padx=12, pady=3)
             self._nav_buttons[name] = button
+            self.root.bind(f"<Alt-KeyPress-{number}>", lambda event, n=name: self.show_page(n))
 
         footer = ctk.CTkFrame(side, fg_color="transparent")
         footer.pack(side="bottom", fill="x", padx=18, pady=20)
         ctk.CTkFrame(footer, height=1, fg_color=BORDER).pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(footer, text="LOCAL-FIRST BY DESIGN", text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w")
-        ctk.CTkLabel(footer, text="Your sessions stay on this PC.", text_color="#748278", font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
+        ctk.CTkLabel(footer, text="Local history · No account required", text_color="#748278", font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
         ctk.CTkLabel(footer, text="Minimize to tray  ·  Close to quit", text_color=SAGE, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 0))
 
     def _build_workspace(self) -> None:
@@ -229,11 +230,11 @@ class StudyLockDesktopApp:
         self.topbar.grid_columnconfigure(0, weight=1)
         self.page_title = ctk.CTkLabel(self.topbar, text="Good to see you.", text_color=TEXT, font=("Segoe UI", 25, "bold"))
         self.page_title.grid(row=0, column=0, sticky="w")
-        self.page_subtitle = ctk.CTkLabel(self.topbar, text="Make the next block count.", text_color=MUTED, font=("Segoe UI", 11))
+        self.page_subtitle = ctk.CTkLabel(self.topbar, wraplength=420, justify="left", text="Make the next block count.", text_color=MUTED, font=("Segoe UI", 11))
         self.page_subtitle.grid(row=1, column=0, sticky="w", pady=(3, 0))
         ctk.CTkButton(
             self.topbar,
-            text="Minimize to tray",
+            text="Minimize" if self.demo_mode else "Minimize to tray",
             height=34,
             width=132,
             corner_radius=9,
@@ -243,10 +244,24 @@ class StudyLockDesktopApp:
             font=("Segoe UI", 10, "bold"),
             command=self._minimize_to_tray,
         ).grid(row=0, column=1, rowspan=2, sticky="e", padx=(12, 0))
+        ctk.CTkButton(self.topbar, text="Recovery", width=85, height=34, fg_color=SURFACE_2,
+                      text_color=GOLD, command=self._recovery_help).grid(row=0, column=3, rowspan=2, padx=(8, 0))
+        self.setup_link = ctk.CTkButton(
+            self.topbar, text="Back to timer", height=34, width=124,
+            fg_color=SAGE, text_color=APP_BG, hover_color="#8DB58F",
+            font=("Segoe UI", 11, "bold"), command=lambda: self.show_page("Home"),
+        )
+        self.setup_link.grid(row=0, column=2, rowspan=2, padx=(8, 0))
+        self.topbar.bind("<Configure>", self._resize_heading)
         self.page_host = ctk.CTkFrame(self.workspace, fg_color="transparent")
         self.page_host.grid(row=1, column=0, sticky="nsew")
         self.page_host.grid_columnconfigure(0, weight=1)
         self.page_host.grid_rowconfigure(0, weight=1)
+
+    def _resize_heading(self, event) -> None:
+        available = max(180, event.width - 390)
+        if self.page_subtitle.cget("wraplength") != available:
+            self.page_subtitle.configure(wraplength=available)
 
     def _new_page(self, name: str) -> ctk.CTkScrollableFrame:
         page = ctk.CTkScrollableFrame(
@@ -275,7 +290,8 @@ class StudyLockDesktopApp:
         return inner
 
     def _entry(self, parent, key: str, label: str, default: str, placeholder: str = "") -> ctk.CTkEntry:
-        ctk.CTkLabel(parent, text=label, text_color=MUTED, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 5))
+        if label:
+            ctk.CTkLabel(parent, text=label, text_color=MUTED, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 5))
         entry = ctk.CTkEntry(
             parent, height=39, corner_radius=10, fg_color=INPUT, border_color=BORDER,
             text_color=TEXT, placeholder_text=placeholder or label,
@@ -336,15 +352,8 @@ class StudyLockDesktopApp:
 
     def _build_pages(self) -> None:
         home = self._new_page("Home")
-        stats = load_stats()
-        hero = ctk.CTkFrame(home, fg_color=SURFACE_2, corner_radius=18, border_width=1, border_color="#38523F")
-        hero.pack(fill="x", pady=(0, 12))
-        hero_in = ctk.CTkFrame(hero, fg_color="transparent")
-        hero_in.pack(fill="x", padx=22, pady=22)
-        ctk.CTkLabel(hero_in, text="BUILD A QUIETER WORKDAY", text_color=GOLD, font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        ctk.CTkLabel(hero_in, text="One session. One clear finish line.", text_color=TEXT, font=("Segoe UI", 25, "bold")).pack(anchor="w", pady=(8, 4))
-        ctk.CTkLabel(hero_in, text="StudyLock blocks the distractions you choose, keeps your timer visible, and helps you return when attention slips.", text_color=MUTED, font=("Segoe UI", 11), wraplength=760, justify="left").pack(anchor="w")
-
+        from studylock.wrapped import weekly_report
+        week = weekly_report()
         profile_label = {
             "gentle": "Gentle Flow",
             "deep": "Deep Lock",
@@ -353,43 +362,23 @@ class StudyLockDesktopApp:
         row = ctk.CTkFrame(home, fg_color="transparent")
         row.pack(fill="x", pady=(0, 12))
         for title, value, subtitle in [
-            ("THIS WEEK", f"{int(stats.get('weekly_minutes', 0)):,} min", "Protected focus time"),
+            ("THIS WEEK", f"{week.total:,} min", "Protected focus time"),
             ("ACTIVE PROFILE", profile_label, "Customisable protection"),
-            ("YOUR DATA", "On this PC", "No account required"),
+            ("STUDY STREAK", f"{week.streak} day" + ("" if week.streak == 1 else "s"), "Consecutive days with focus"),
         ]:
             tile = ctk.CTkFrame(row, fg_color=SURFACE, corner_radius=14, border_width=1, border_color=BORDER)
             tile.pack(side="left", expand=True, fill="x", padx=(0, 8))
             ctk.CTkLabel(tile, text=title, text_color=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=14, pady=(13, 3))
-            value_label = ctk.CTkLabel(tile, text=value, text_color=TEXT, font=("Segoe UI", 19, "bold"))
+            value_label = ctk.CTkLabel(tile, text=value, text_color={"THIS WEEK": SAGE, "STUDY STREAK": GOLD}.get(title, TEXT), font=("Segoe UI", 19, "bold"))
             value_label.pack(anchor="w", padx=14)
             if title == "ACTIVE PROFILE":
                 self.profile_metric = value_label
             ctk.CTkLabel(tile, text=subtitle, text_color="#78877D", font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(2, 13))
 
-        self._build_daily_home_card(home)
-
-        break_link = self._card(
-            home,
-            "Breaks & recovery",
-            "Protected short rests are configured in the Focus section. The default rhythm is 30 minutes of focus followed by a 5-minute locked rest.",
-        )
-        ctk.CTkButton(
-            break_link,
-            text="OPEN BREAKS & RECOVERY SETTINGS  →",
-            height=38,
-            corner_radius=9,
-            fg_color=SAGE_DARK,
-            hover_color="#2A4934",
-            text_color=TEXT,
-            font=("Segoe UI", 10, "bold"),
-            command=lambda: self.show_page("Focus"),
-        ).pack(anchor="w", pady=(4, 0))
-
         focus = self._card(
             home,
-            "Set your timer",
-            "1. Enter your goal.  2. Choose a lock profile and duration.  3. Press Start Focus Session below. "
-            "Choose Flowtime for a session without a fixed countdown.",
+            "Plan a focus session",
+            "Choose a finish line or select Flowtime for an open-ended session.",
         )
         self._entry(focus, "block_name", "SESSION GOAL", "Finish Chapter 4 practice problems")
         self.profile_var = self._var("profile", "deep")
@@ -398,11 +387,11 @@ class StudyLockDesktopApp:
         profile_row.pack(fill="x")
         self.profile_buttons = {}
         for key, title, desc in [
-            ("gentle", "Gentle Flow", "Flowtime · shorter urge pause"),
-            ("deep", "Deep Lock", "Allowlist · stronger guard"),
-            ("crunch", "Exam Crunch", "Phone pairing required"),
+            ("gentle", "Gentle Flow", "Open-ended"),
+            ("deep", "Deep Lock", "Study allowlist"),
+            ("crunch", "Exam Crunch", "Phone check-in"),
         ]:
-            b = ctk.CTkButton(profile_row, text=f"{title}\n{desc}", height=58, corner_radius=11, fg_color=SAGE_DARK if self.profile_var.get() == key else INPUT, hover_color="#2A4934", text_color=TEXT, font=("Segoe UI", 10, "bold"), command=lambda k=key: self._set_profile(k))
+            b = ctk.CTkButton(profile_row, text=f"{title}\n{desc}", width=112, height=58, corner_radius=11, fg_color=SAGE_DARK if self.profile_var.get() == key else INPUT, hover_color="#2A4934", text_color=TEXT, font=("Segoe UI", 10, "bold"), command=lambda k=key: self._set_profile(k))
             b.pack(side="left", expand=True, fill="x", padx=(0, 7))
             self.profile_buttons[key] = b
 
@@ -411,8 +400,8 @@ class StudyLockDesktopApp:
         duration_row.pack(fill="x")
         self.duration_var = self._var("duration", "90")
         self.duration_buttons = {}
-        for label, value in [("5 min", "warmup5"), ("Flowtime", "flowtime"), ("50 min", "50"), ("90 min", "90"), ("2 hours", "120"), ("3 hours", "180")]:
-            b = ctk.CTkButton(duration_row, text=label, height=34, corner_radius=9, fg_color=SAGE_DARK if self.duration_var.get() == value else INPUT, hover_color="#2A4934", text_color=TEXT, font=("Segoe UI", 9, "bold"), command=lambda v=value: self._set_duration(v))
+        for label, value in [("5 min", "warmup5"), ("Flowtime", "flowtime"), ("25 min", "25"), ("50 min", "50"), ("90 min", "90"), ("2 hours", "120"), ("3 hours", "180")]:
+            b = ctk.CTkButton(duration_row, text=label, width=62, height=34, corner_radius=9, fg_color=SAGE_DARK if self.duration_var.get() == value else INPUT, hover_color="#2A4934", text_color=TEXT, font=("Segoe UI", 9, "bold"), command=lambda v=value: self._set_duration(v))
             b.pack(side="left", expand=True, fill="x", padx=(0, 5))
             self.duration_buttons[value] = b
         custom_row = ctk.CTkFrame(focus, fg_color="transparent")
@@ -422,7 +411,7 @@ class StudyLockDesktopApp:
         self.entries_custom = self._entries["custom_minutes"]
         self.entries_custom.delete(0, "end")
         self.entries_custom.configure(width=100)
-        ctk.CTkLabel(focus, text="A session is only as good as the next action. Keep the goal small and specific.", text_color="#87968B", font=("Segoe UI", 9)).pack(anchor="w", pady=(10, 0))
+        ctk.CTkLabel(focus, text="Custom minutes override the selected length. Choose a preset to clear them.", text_color="#87968B", font=("Segoe UI", 9)).pack(anchor="w", pady=(10, 0))
         cta = ctk.CTkFrame(focus, fg_color="transparent")
         cta.pack(fill="x", pady=(14, 2))
         ctk.CTkButton(
@@ -442,6 +431,28 @@ class StudyLockDesktopApp:
             text_color=MUTED,
             font=("Segoe UI", 9),
         ).pack(anchor="center", pady=(8, 0))
+
+        ctk.CTkButton(home, text="Sunday recap  ·  View StudyLock Wrapped" if dt.date.today().weekday() == 6
+                      else "View weekly card & study history", height=38, fg_color=SAGE_DARK,
+                      text_color=TEXT, command=lambda: self.show_page("Statistics")).pack(fill="x", pady=(0, 12))
+        self._build_daily_home_card(home)
+
+        break_link = self._card(
+            home,
+            "Breaks & recovery",
+            "Protected short rests are configured in the Focus section. The default rhythm is 30 minutes of focus followed by a 5-minute locked rest.",
+        )
+        ctk.CTkButton(
+            break_link,
+            text="OPEN BREAKS & RECOVERY SETTINGS  →",
+            height=38,
+            corner_radius=9,
+            fg_color=SAGE_DARK,
+            hover_color="#2A4934",
+            text_color=TEXT,
+            font=("Segoe UI", 10, "bold"),
+            command=lambda: self.show_page("Focus"),
+        ).pack(anchor="w", pady=(4, 0))
 
         options = self._card(home, "Audio & study cues", "Choose a focus sound and write down your next action.")
         audio_values = [label for _, label, _ in AUDIO_PRESETS]
@@ -476,7 +487,7 @@ class StudyLockDesktopApp:
             "ultimate",
             "Take a protected final rest before unlocking",
             True,
-            "The session stays locked until this final rest finishes.",
+            "After focus, stretch or play a short game. Games close when the rest ends.",
         )
         self._entry(timing, "break_minutes", "FINAL PROTECTED REST (MINUTES)", "8")
 
@@ -671,17 +682,25 @@ class StudyLockDesktopApp:
 
         protection = self._new_page("Protection")
         c = self._card(protection, "Windows protection layers", "Choose which layers to apply when a session begins. Some options need administrator rights.")
+        self._switch(c, "network_off", "Leave Windows network settings alone", False,
+                     "Skip hosts, Family DNS and proxy changes for this session. App and phone rules still apply.")
         self._switch(c, "ban_adult", "Block adult domains through the hosts file", True)
         self._switch(c, "family_dns", "Use CleanBrowsing Family DNS (saves and restores previous settings)", True)
         self._switch(c, "safe_search", "Apply supported Safe Search host rules", True)
         self._switch(c, "use_proxy", "Enable the local website filtering proxy", True)
         self._switch(c, "strict_allowlist", "Strict mode: only allow websites listed in the allowlist", True)
         self._switch(c, "use_password", "Require an emergency password after the urge gate", False)
-        self._entry(c, "emergency_password", "EMERGENCY PASSWORD", "", "Enter a password for emergency unlock")
+        password_entry = self._entry(c, "emergency_password", "EMERGENCY PASSWORD", "", "Enter a password for emergency unlock")
+        password_entry.configure(show="*")
+        ctk.CTkButton(c, text="Emergency recovery instructions", fg_color=SAGE_DARK,
+                      command=self._recovery_help).pack(anchor="w", pady=10)
         ctk.CTkLabel(c, text="Protection is designed to add friction for self-control. It is not a secure Windows kiosk and administrators can still bypass some layers.", text_color=GOLD, font=("Segoe UI", 9), wraplength=800, justify="left").pack(anchor="w", pady=(12, 0))
 
         stats_page = self._new_page("Statistics")
+        self._build_wrapped(stats_page)
         stats_data = load_stats()
+        if self.demo_mode:
+            stats_data.update(weekly_minutes=week.total, sessions_held=week.completed)
         summary = self._card(stats_page, "Your focus, measured", "Progress is saved locally on this PC. An early exit is recorded as data, not as a reset.")
         stat_row = ctk.CTkFrame(summary, fg_color="transparent")
         stat_row.pack(fill="x", pady=(8, 0))
@@ -711,6 +730,66 @@ class StudyLockDesktopApp:
                 ctk.CTkLabel(top, text=f"{int(item.get('minutes', 0))} min", text_color=GOLD, font=("Segoe UI", 10, "bold")).pack(side="right")
                 reason = str(item.get("reason") or "Unspecified")
                 ctk.CTkLabel(line, text=reason, text_color=MUTED, font=("Segoe UI", 9), wraplength=760, justify="left").pack(anchor="w", padx=11, pady=(0, 8))
+
+    def _build_wrapped(self, parent):
+        area = self._card(parent, "StudyLock Wrapped", "Your week in numbers. Only the square card is exported.")
+        picker = ctk.CTkSegmentedButton(area, values=["This week", "Last week"],
+                                       selected_color=SAGE_DARK, command=self._refresh_wrapped)
+        picker.pack(anchor="w", pady=6)
+        picker.set("This week")
+        self.week_picker = picker
+        self.week_preview = ctk.CTkLabel(area, text="")
+        self.week_preview.pack(pady=8)
+        ctk.CTkButton(area, text="Save weekly card as PNG", fg_color=SAGE, text_color=APP_BG,
+                      hover_color="#8DB58F", command=self._save_card).pack(pady=6)
+        self.week_detail = ctk.CTkLabel(area, text="", text_color=MUTED, wraplength=400)
+        self.week_detail.pack(pady=(5, 12))
+        self.week_grid = tk.Canvas(area, width=375, height=174, bg=SURFACE, highlightthickness=0)
+        self.week_grid.pack()
+        ctk.CTkLabel(area, text="12 weeks, oldest first   ·   0 / 1 / 30 / 60 / 120+ minutes",
+                     text_color=MUTED, font=("Segoe UI", 11)).pack()
+
+    def _refresh_wrapped(self, selection):
+        from studylock.wrapped import weekly_report, render_card
+        report = weekly_report(previous=selection == "Last week")
+        self.card_date = report.monday
+        self.card_png = render_card(report, sample=self.demo_mode)
+        self.week_preview.configure(image=ctk.CTkImage(dark_image=self.card_png, size=(365, 365)))
+        detail = "Your first saved session will appear here." if not report.total else (
+            f"Best day: {report.best}   ·   {sum(m > 0 for m in report.minutes)} study days")
+        self.week_detail.configure(text=detail)
+        grid = self.week_grid
+        grid.delete("all")
+        for i, value in enumerate(report.history):
+            column, row = divmod(i, 7)
+            if column == 0:
+                grid.create_text(4, 13 + row * 22, text=DAY_NAMES[row][:3], fill=MUTED, anchor="w")
+            x, y = 50 + column * 27, 4 + row * 22
+            level = sum(value >= threshold for threshold in (1, 30, 60, 120))
+            color = (BORDER, "#385842", "#578762", SAGE, GOLD)[level]
+            if report.monday + dt.timedelta(days=i - 77) > report.through:
+                color = SURFACE
+            grid.create_rectangle(x, y, x + 21, y + 17, fill=color, outline="")
+
+    def _save_card(self):
+        target = filedialog.asksaveasfilename(parent=self.root, title="Save your weekly card",
+            initialfile=f"StudyLock-{self.card_date}.png", defaultextension=".png",
+            filetypes=[("PNG image", "*.png")])
+        if target:
+            try:
+                self.card_png.save(target, format="PNG")
+            except OSError as exc:
+                messagebox.showerror("Could not save weekly card", str(exc), parent=self.root)
+
+    def _recovery_help(self):
+        messagebox.showinfo("Emergency Network Restore",
+            "End the session first. If the app crashed, close StudyLock before restoring.\n\n"
+            "Installer: open StudyLock Emergency Restore from Start.\n"
+            "Portable: open recovery and run Run-StudyLock-Emergency-Restore.bat as administrator.\n"
+            "Standalone EXE: get the portable ZIP for the recovery scripts.\n\n"
+            "Keep %LOCALAPPDATA%\\StudyLock until recovery succeeds. "
+            "The utility uses the saved network settings. Read its results before starting a new block.",
+            parent=self.root)
 
     def _build_daily_home_card(self, parent) -> None:
         card = self._card(
@@ -1025,6 +1104,8 @@ class StudyLockDesktopApp:
             messagebox.showerror("StudyLock · Weekly schedule", str(exc), parent=self.root)
 
     def _handle_daily_prompts(self) -> None:
+        if self.demo_mode:
+            return
         # If the app was closed at yesterday's wrap-up time, finish that review
         # before opening a new day's check-in or weekly routine setup.
         pending = pending_review_days()
@@ -1042,6 +1123,8 @@ class StudyLockDesktopApp:
         self._refresh_daily_plan_page()
 
     def _poll_daily_schedule(self) -> None:
+        if self.demo_mode:
+            return
         try:
             if not self._daily_modal_open:
                 pending = pending_review_days()
@@ -1460,31 +1543,31 @@ class StudyLockDesktopApp:
             button.configure(fg_color=SAGE_DARK if key == value else INPUT)
 
     def show_page(self, name: str) -> None:
-        self.page_title.configure(text={
-            "Home": "Good to see you.",
-            "Daily plan": "Make today count.",
-            "Focus": "Shape your session.",
-            "Review plan": "Make yesterday's learning stick.",
-            "Websites & apps": "Choose what stays out.",
-            "Phone companion": "Keep your phone accountable.",
-            "Statistics": "See the work add up.",
-            "Protection": "Tune your guardrails.",
-        }.get(name, name))
+        self.page_title.configure(text={"Home": "Focus timer", "Focus": "Focus & breaks"}.get(name, name))
+        if name == "Home":
+            self.setup_link.grid_remove()
+        else:
+            self.setup_link.grid()
         self.page_subtitle.configure(text={
-            "Home": "Make the next block count.",
+            "Home": "Alt + 1 returns here. Edit your study rules under Websites & apps.",
             "Daily plan": "Set realistic priorities, check them off, and review the day.",
             "Focus": "Set protected breaks, final rest and session behaviour.",
             "Review plan": "Short retrieval checks, spaced over time, instead of rereading everything.",
             "Websites & apps": "Build a study allowlist and remove the usual rabbit holes.",
             "Phone companion": "QR sync for every phone. Native monitoring on Android.",
-            "Statistics": "Weekly focus time and a small, honest history of interrupted sessions.",
+            "Statistics": "Review your week, save your card and spot patterns over 12 weeks.",
             "Protection": "Network and application controls are optional and best-effort.",
         }.get(name, ""))
+        if name == "Statistics":
+            self._refresh_wrapped(self.week_picker.get())
         _show_only_page(self._pages, name)
         for key, button in self._nav_buttons.items():
-            button.configure(fg_color=SAGE_DARK if key == name else "transparent")
+            button.configure(fg_color=SAGE_DARK if key == name else "transparent",
+                             text_color=GOLD if key == name else TEXT)
 
     def _save_preferences(self, password: str = "") -> None:
+        if self.demo_mode:
+            return
         data = {}
         for key, value in self._vars.items():
             data[key] = value.get()
@@ -1501,6 +1584,13 @@ class StudyLockDesktopApp:
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def _start_session(self) -> None:
+        if self.demo_mode:
+            messagebox.showinfo(
+                "StudyLock demo mode",
+                "Preview only. Launch StudyLock normally to start a real session.",
+                parent=self.root,
+            )
+            return
         try:
             custom = self._entries["custom_minutes"].get().strip()
             selected = self.duration_var.get()
@@ -1604,6 +1694,24 @@ class StudyLockDesktopApp:
             }
             if session["require_phone_lock"] and not session["enable_phone_lock"]:
                 raise ValueError("Enable the QR phone companion before requiring a phone scan.")
+            if yes("network_off"):
+                session.update(blocked_domains=[], custom_blocked_domains=[], extra_hosts_lines=[],
+                               use_family_dns=False, use_proxy=False, strict_allowlist=False)
+            layers = []
+            if session["blocked_domains"] or session["extra_hosts_lines"]:
+                layers.append("hosts file")
+            if session["use_family_dns"]:
+                layers.append("Family DNS")
+            if session["use_proxy"]:
+                layers.append("local proxy")
+            if layers or apps_block:
+                summary = "Network options: " + (", ".join(layers) or "none") + "."
+                if apps_block:
+                    summary += "\nBlocked apps may close. Save any open work first."
+                if not messagebox.askokcancel("Start this session?", summary +
+                        "\n\nIf networking fails after a crash, use Emergency Restore from Start or the portable recovery folder.",
+                        parent=self.root):
+                    return
             self._save_preferences()
             self.session = session
             self._stop_tray_icon()
@@ -1693,6 +1801,9 @@ class StudyLockDesktopApp:
             self._save_preferences()
         except OSError:
             pass
+        if self.demo_mode:
+            self.root.iconify()
+            return
         if self._tray_icon is None and not self._tray_unavailable:
             self._start_tray_icon()
         if self._tray_icon is not None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ipaddress import IPv4Address
 import json
 import os
 import re
@@ -127,7 +128,7 @@ def snapshot_proxy() -> bool:
             data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
             return (
                 isinstance(data, dict)
-                and int(data.get("ProxyEnable", -1)) in (0, 1)
+                and type(data.get("ProxyEnable")) is int and data["ProxyEnable"] in (0, 1)
                 and isinstance(data.get("ProxyServer"), str)
                 and isinstance(data.get("ProxyOverride"), str)
             )
@@ -189,9 +190,11 @@ def restore_proxy_from_snapshot() -> None:
         data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             return
-        enabled = int(data["ProxyEnable"])
-        server = str(data["ProxyServer"])
-        override = str(data["ProxyOverride"])
+        enabled = data["ProxyEnable"]
+        server = data["ProxyServer"]
+        override = data["ProxyOverride"]
+        if type(enabled) is not int or not isinstance(server, str) or not isinstance(override, str):
+            return
         if enabled not in (0, 1):
             return
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
@@ -242,6 +245,15 @@ def is_proxy_intact(host: str = "127.0.0.1", port: int = PROXY_PORT) -> bool:
         return False
 
 
+def _valid_static_servers(servers):
+    if not isinstance(servers, list) or not servers:
+        return False
+    try:
+        return all(isinstance(ip, str) and str(IPv4Address(ip)) == ip for ip in servers)
+    except ValueError:
+        return False
+
+
 def apply_family_dns() -> tuple[bool, str]:
     """Apply Family DNS only to adapters with a reliable, restorable pre-session snapshot."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -255,14 +267,15 @@ def apply_family_dns() -> tuple[bool, str]:
             adapters = snapshot.get("adapters")
             if not isinstance(names, list) or not isinstance(adapters, dict):
                 return False, "Existing DNS backup is incomplete; refusing to change network settings."
-            names = [str(name) for name in names if str(name).strip()]
+            if not names or not all(isinstance(n, str) and n.strip() for n in names):
+                return False, "Invalid adapter list. Original DNS backup retained."
             for name in names:
                 entry = adapters.get(name)
                 if not isinstance(entry, dict):
                     return False, "Existing DNS backup is incomplete; refusing to change network settings."
                 if entry.get("mode") not in ("dhcp", "static"):
                     return False, "Original DNS mode is unknown for at least one adapter."
-                if entry.get("mode") == "static" and not entry.get("servers"):
+                if entry.get("mode") == "static" and not _valid_static_servers(entry.get("servers")):
                     return False, "Original static DNS servers are missing from the backup."
         except (OSError, TypeError, json.JSONDecodeError):
             return False, "Could not read the existing DNS backup; refusing to change network settings."
@@ -273,7 +286,7 @@ def apply_family_dns() -> tuple[bool, str]:
             name: state
             for name, state in captured.items()
             if state.get("mode") in ("dhcp", "static")
-            and (state.get("mode") != "static" or bool(state.get("servers")))
+            and (state.get("mode") != "static" or _valid_static_servers(state.get("servers")))
         }
         names = list(adapters)
         if not names:
@@ -325,7 +338,8 @@ def restore_dns_to_normal() -> None:
         adapters = data.get("adapters")
         if not isinstance(names, list) or not isinstance(adapters, dict):
             return
-        names = [str(name) for name in names if str(name).strip()]
+        if not names or not all(isinstance(n, str) and n.strip() for n in names):
+            return
         if any(name not in adapters or not isinstance(adapters[name], dict) for name in names):
             return
         version = data.get("version")
@@ -333,7 +347,7 @@ def restore_dns_to_normal() -> None:
             entry = adapters[name]
             mode = entry.get("mode")
             servers = entry.get("servers") or []
-            if mode == "static" and servers:
+            if mode == "static" and _valid_static_servers(servers):
                 continue
             if mode == "dhcp" and version == 2:
                 continue
@@ -412,8 +426,10 @@ def set_system_proxy(
 
 def restore_all_network() -> None:
     """Full cleanup when a study session ends."""
-    restore_proxy_from_snapshot()
-    restore_dns_to_normal()
+    try:
+        restore_proxy_from_snapshot()
+    finally:
+        restore_dns_to_normal()
     _run(["ipconfig", "/flushdns"])
 
 

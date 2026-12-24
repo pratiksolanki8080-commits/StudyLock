@@ -123,46 +123,59 @@ def _game_flappy(win: tk.Toplevel) -> None:
 
 def _game_snake(win: tk.Toplevel) -> None:
     win.title("Snake")
-    cell, cols, rows = 16, 28, 20
-    canvas = tk.Canvas(win, width=cols * cell, height=rows * cell, bg="#0A100D", highlightthickness=0)
-    canvas.pack(padx=8, pady=8)
-    snake = [[8, 8], [7, 8], [6, 8]]
-    direction = {"d": (1, 0)}
-    food = [12, 8]
-    alive = {"v": True}
+    cell, cols, rows = 18, 26, 18
+    status = tk.Label(win, bg="#121D17", fg="#E0B05C", pady=8, font=("Segoe UI", 11, "bold"))
+    status.pack(fill="x")
+    board = tk.Canvas(win, width=cell * cols, height=cell * rows, bg="#0A100D", highlightthickness=0)
+    board.pack(padx=8, pady=8)
+    snake = [(8, 8), (7, 8), (6, 8)]
+    food = (12, 8)
+    direction = pending = (1, 0)
+    moves = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
+    moves.update({"w": moves["up"], "s": moves["down"], "a": moves["left"], "d": moves["right"]})
 
-    def key(e) -> None:
-        m = {"Up": (0, -1), "Down": (0, 1), "Left": (-1, 0), "Right": (1, 0)}
-        if e.keysym in m:
-            nd = m[e.keysym]
-            if (nd[0] * -1, nd[1] * -1) != direction["d"]:
-                direction["d"] = nd
+    def key(event) -> None:
+        nonlocal pending
+        move = moves.get(event.keysym.lower())
+        if move and move != (-direction[0], -direction[1]):
+            pending = move
 
-    win.bind("<Key>", key)
-    win.focus_force()
+    def draw() -> None:
+        status.config(text=f"Snake    ·    Apples  {len(snake) - 3}    ·    Arrows or WASD")
+        board.delete("all")
+        x, y = food[0] * cell, food[1] * cell
+        board.create_oval(x+2, y+2, x+cell-2, y+cell-2, fill="#E0B05C", outline="")
+        for index, (col, row) in enumerate(snake):
+            x, y = col * cell, row * cell
+            board.create_rectangle(x+1, y+1, x+cell-1, y+cell-1,
+                                   fill="#ECF8DE" if index == 0 else "#83B692", outline="")
 
     def step() -> None:
-        if not alive["v"]:
-            return
-        dx, dy = direction["d"]
-        head = [snake[0][0] + dx, snake[0][1] + dy]
-        if head[0] < 0 or head[1] < 0 or head[0] >= cols or head[1] >= rows or head in snake:
-            alive["v"] = False
-            messagebox.showinfo("Snake", f"Score {len(snake)}", parent=win)
+        nonlocal food, direction
+        direction = pending
+        x, y = snake[0][0] + direction[0], snake[0][1] + direction[1]
+        head = (x, y)
+        if not (0 <= x < cols and 0 <= y < rows) or (head in snake and head != snake[-1]):
+            status.config(text=f"Round complete    ·    Apples  {len(snake) - 3}")
             return
         snake.insert(0, head)
-        if head == food:
-            while food in snake:
-                food[0], food[1] = random.randint(0, cols - 1), random.randint(0, rows - 1)
-        else:
+        if head != food:
             snake.pop()
-        canvas.delete("all")
-        canvas.create_rectangle(food[0] * cell, food[1] * cell, food[0] * cell + cell, food[1] * cell + cell, fill="#DB7D70", outline="")
-        for x, y in snake:
-            canvas.create_rectangle(x * cell, y * cell, x * cell + cell, y * cell + cell, fill="#A7C5A5", outline="")
-        win.after(90, step)
+        else:
+            occupied = set(snake)
+            empty = [(i, j) for i in range(cols) for j in range(rows) if (i, j) not in occupied]
+            if not empty:
+                draw()
+                status.config(text="Perfect round! Board cleared.")
+                return
+            food = random.choice(empty)
+        draw()
+        win.after(max(78, 155 - 5 * (len(snake) - 3)), step)
 
-    step()
+    win.bind("<Key>", key)
+    win.focus_set()
+    draw()
+    win.after(900, step)
 
 
 def _game_2048(win: tk.Toplevel) -> None:
@@ -284,32 +297,52 @@ def _game_bricks(win: tk.Toplevel) -> None:
 
 def _game_aim(win: tk.Toplevel) -> None:
     win.title("Aim Rush")
-    w, h = 480, 360
-    c = tk.Canvas(win, width=w, height=h, bg="#0A100D", highlightthickness=0)
-    c.pack()
-    score = {"v": 0}
-    status = tk.Label(win, text="Score: 0", fg="#F2F0E9", bg="#121D17")
-    status.pack()
-    tid = {"id": None}
+    w, h = 480, 330
+    status = tk.Label(win, fg="#F2F0E9", bg="#121D17", font=("Segoe UI", 11, "bold"), pady=8)
+    status.pack(fill="x")
+    board = tk.Canvas(win, width=w, height=h, bg="#0A100D", highlightthickness=0, cursor="crosshair")
+    board.pack()
+    hits = shots = streak = best = 0
+    x = y = radius = 0
+    deadline = time.monotonic() + 30
 
     def spawn() -> None:
-        if tid["id"]:
-            c.delete(tid["id"])
-        r = random.randint(12, 22)
-        x, y = random.randint(r, w - r), random.randint(r, h - r)
-        tid["id"] = c.create_oval(x - r, y - r, x + r, y + r, fill="#DB7D70", outline="")
+        nonlocal x, y, radius
+        radius = max(13, 28 - hits // 2)
+        x, y = random.randint(radius, w-radius), random.randint(radius, h-radius)
+        board.delete("all")
+        for size, colour in ((radius, "#A7C5A5"), (radius * .72, "#203A2A"), (radius * .36, "#E0B05C")):
+            board.create_oval(x-size, y-size, x+size, y+size, fill=colour, outline="")
 
-    def click(e) -> None:
-        if not tid["id"]:
+    def click(event) -> None:
+        nonlocal hits, shots, streak, best
+        if time.monotonic() >= deadline:
             return
-        x1, y1, x2, y2 = c.coords(tid["id"])
-        if x1 <= e.x <= x2 and y1 <= e.y <= y2:
-            score["v"] += 1
-            status.config(text=f"Score: {score['v']}")
+        shots += 1
+        if (event.x - x)**2 + (event.y - y)**2 <= radius**2:
+            hits += 1
+            streak += 1
+            best = max(best, streak)
             spawn()
+        else:
+            streak = 0
 
-    c.bind("<Button-1>", click)
+    def update() -> None:
+        left = deadline - time.monotonic()
+        accuracy = f"{hits / shots:.0%}" if shots else "—"
+        if left <= 0:
+            board.delete("all")
+            board.create_text(w/2, h/2, text=f"Best streak   {best}", fill="#E0B05C", font=("Segoe UI", 22, "bold"))
+            board.unbind("<Button-1>")
+            clock = "Finished"
+        else:
+            clock = f"{int(left + .999)}s"
+            win.after(150, update)
+        status.config(text=f"{clock}    ·    {hits} hits    ·    {accuracy} accuracy    ·    {streak} in a row")
+
+    board.bind("<Button-1>", click)
     spawn()
+    update()
 
 
 def _game_sequence(win: tk.Toplevel) -> None:

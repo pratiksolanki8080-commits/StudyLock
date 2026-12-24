@@ -42,20 +42,58 @@ SPOTIFY_URI = "spotify:search:lofi%20focus"
 SPOTIFY_WEB_URL = "https://open.spotify.com/search/lofi%20focus"
 
 
-def launch_spotify() -> str:
-    """Launch Spotify without cmd.exe; return 'desktop', 'web', or 'failed'."""
-    if os.name == "nt":
-        try:
-            # ShellExecuteW asks Windows to resolve the Spotify URI association.
-            # Unlike cmd.exe/start, it does not create a console process.
-            result = ctypes.windll.shell32.ShellExecuteW(
-                None, "open", SPOTIFY_URI, None, None, 1
-            )
-            if int(result) > 32:
-                return "desktop"
-        except Exception:
-            pass
+SPOTIFY_STORE = r"shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"
 
+
+def raise_spotify_window() -> bool:
+    """Restore a minimized Spotify player without lowering the focus shield."""
+    if os.name != "nt":
+        return False
+    try:
+        import psutil
+        import win32gui
+        import win32process
+
+        matches = []
+
+        def collect(hwnd, _context):
+            if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd):
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                try:
+                    if pid and psutil.Process(pid).name().lower() == "spotify.exe":
+                        matches.append(hwnd)
+                except psutil.Error:
+                    pass
+            return True
+
+        win32gui.EnumWindows(collect, None)
+        if matches:
+            hwnd = matches[0]
+            if win32gui.IsIconic(hwnd):
+                win32gui.ShowWindow(hwnd, 9)  # SW_RESTORE
+            win32gui.SetForegroundWindow(hwnd)
+            return win32gui.GetForegroundWindow() == hwnd
+    except Exception:
+        # Windows may refuse a foreground change or the player may have closed.
+        return False
+    return False
+
+
+def launch_spotify(*, prefer_store: bool = False, allow_web: bool = True) -> str:
+    """Ask the Windows shell to activate Spotify. Acceptance doesn't guarantee playback."""
+    if os.name == "nt":
+        targets = (SPOTIFY_STORE, SPOTIFY_URI) if prefer_store else (SPOTIFY_URI, SPOTIFY_STORE)
+        for target in targets:
+            try:
+                execute = ctypes.windll.shell32.ShellExecuteW
+                execute.restype = ctypes.c_ssize_t
+                if execute(None, "open", target, None, None, 1) > 32:
+                    return "desktop"
+            except (AttributeError, OSError, ctypes.ArgumentError):
+                continue
+
+    if not allow_web:
+        return "failed"
     try:
         if webbrowser.open(SPOTIFY_WEB_URL, new=2):
             return "web"

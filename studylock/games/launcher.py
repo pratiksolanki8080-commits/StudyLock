@@ -4,6 +4,7 @@ import math
 import subprocess
 import time
 import tkinter as tk
+from tkinter import messagebox
 
 from studylock.process_utils import hidden_subprocess_kwargs
 
@@ -391,9 +392,10 @@ def open_game_launcher(break_minutes: int = 8) -> None:
         render_meditation(body, end_at, state, open_spotify, clear_body, show_menu, _guided_meditation)
 
     def open_spotify() -> None:
+        root.attributes("-topmost", False)
         result = launch_spotify()
-        state["spotify_opened"] = result in ("desktop", "web")
-        state["spotify_native"] = result == "desktop"
+        state["spotify_opened"] |= result in ("desktop", "web")
+        state["spotify_native"] |= result == "desktop"
         if result == "failed":
             messagebox.showwarning(
                 "StudyLock · Spotify",

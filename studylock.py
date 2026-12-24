@@ -6,7 +6,20 @@ Kept light: heavy modules load only when needed.
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
+
+# Resolve all module-level state paths inside the sandbox before importing StudyLock.
+if __name__ == "__main__" and "--demo" in sys.argv and "--resume" not in sys.argv:
+    with tempfile.TemporaryDirectory(prefix="studylock-preview-") as workspace:
+        os.environ.update(LOCALAPPDATA=workspace, APPDATA=workspace, STUDYLOCK_DEMO_MODE="1")
+        from studylock.wrapped import seed_demo
+        from studylock.pro_ui import run_desktop
+        seed_demo()
+        run_desktop()
+    raise SystemExit(0)
+
 import time
 import tkinter as tk
 from tkinter import messagebox
@@ -17,6 +30,8 @@ from studylock.guard import SessionGuard
 from studylock.network import (
     DEFAULT_VPN_PROCESSES,
     PROXY_PORT,
+    PROXY_BACKUP,
+    DNS_BACKUP,
     SAFESEARCH_HOST_LINES,
     AllowlistProxy,
     apply_family_dns,
@@ -66,7 +81,10 @@ DEFAULT_DISTRACTORS = [
 
 def unlock_cleanup(held: bool = True, parking_lot: list[str] | None = None) -> None:
     global _PROXY, _GUARD, _PHONE_SERVER, _ADB_BLOCKER
-    stop_sounds()
+    try:
+        stop_sounds()
+    except Exception:
+        pass  # Audio errors must never prevent network cleanup.
     if _GUARD:
         try:
             _GUARD.stop()
@@ -96,13 +114,25 @@ def unlock_cleanup(held: bool = True, parking_lot: list[str] | None = None) -> N
         restore_all_network()
     except Exception:
         pass
-    remove_hosts_block()
+    hosts_ok = remove_hosts_block()
     clear_session()
     clear_parking_lot()
     remove_startup()
+    if hosts_ok is False or DNS_BACKUP.exists() or PROXY_BACKUP.exists():
+        messagebox.showwarning("Recovery needs attention",
+            "Network restoration could not be confirmed. Keep the StudyLock backups. "
+            "Close StudyLock and run StudyLock Emergency Restore from Start or the portable recovery folder.")
 
 
 def start_lock_session(session: dict, *, network_preapplied: bool = False) -> None:
+    try:
+        _run_session(session, network_preapplied=network_preapplied)
+    except Exception as exc:
+        unlock_cleanup(held=False, parking_lot=session.get("parking_lot") or [])
+        messagebox.showerror("Session interrupted", f"Network recovery was attempted.\n{exc}")
+
+
+def _run_session(session: dict, *, network_preapplied: bool) -> None:
     global _PROXY, _GUARD, _PHONE_SERVER, _ADB_BLOCKER
     mode = session.get("mode") or "countdown"
     end_unix = float(session.get("end_unix") or (time.time() + 12 * 3600))
@@ -166,9 +196,13 @@ def start_lock_session(session: dict, *, network_preapplied: bool = False) -> No
             blocked_keywords=blocked_keywords,
             allowlist_mode=bool(strict_allowlist and allowed_sites),
         )
-        ok, _ = _PROXY.start()
+        ok, detail = _PROXY.start()
         if not ok:
             _PROXY = None
+            if not messagebox.askyesno("Website filtering unavailable",
+                    f"{detail}\nContinue without the local filtering proxy?"):
+                unlock_cleanup(held=False)
+                return
 
     if _PROXY or all_blocked_domains or extra_hosts:
         _GUARD = SessionGuard(
@@ -860,13 +894,6 @@ class SetupUI:
         start_unix = time.time()
         end_unix = start_unix + (12 * 3600 if mode == "flowtime" else minutes * 60)
 
-        if blocked or extra_hosts:
-            ok, msg = apply_hosts_block(blocked, extra_hosts)
-            if not ok and not messagebox.askyesno("StudyLock", f"{msg}\n\nContinue anyway?"):
-                return
-        if self.family_dns.get():
-            apply_family_dns()
-
         session = {
             "start_unix": start_unix,
             "end_unix": end_unix,
@@ -902,10 +929,9 @@ class SetupUI:
             "pw_hash": pw_hash,
             "created": time.time(),
         }
-        save_session(session)
-        install_startup()
-        self.root.destroy()
-        start_lock_session(session, network_preapplied=True)
+        if prepare_session(session):
+            self.root.destroy()
+            start_lock_session(session, network_preapplied=True)
 
     def run(self) -> None:
         self.root.mainloop()
@@ -926,6 +952,13 @@ def main() -> None:
     if resume:
         return
 
+    if DNS_BACKUP.exists() or PROXY_BACKUP.exists():
+        messagebox.showwarning("Unresolved network backup",
+            "A previous network backup is still present. To avoid reusing old settings, "
+            "close StudyLock and run Emergency Restore from Start or the portable recovery folder. "
+            "Keep the backup if restoration fails.")
+        return
+
     if legacy_ui:
         SetupUI().run()
         return
@@ -936,27 +969,36 @@ def main() -> None:
     if not session:
         return
 
-    blocked = session.get("blocked_domains") or []
-    extra_hosts = session.get("extra_hosts_lines") or []
-    if blocked or extra_hosts:
-        ok, msg = apply_hosts_block(blocked, extra_hosts)
-        if not ok and not messagebox.askyesno(
-            "StudyLock protection",
-            f"{msg}\n\nContinue with the desktop focus session anyway?",
-        ):
-            return
+    if prepare_session(session):
+        start_lock_session(session, network_preapplied=True)
 
-    if session.get("use_family_dns", True):
-        dns_ok, dns_message = apply_family_dns()
-        if not dns_ok:
-            messagebox.showwarning(
-                "StudyLock network protection",
-                f"{dns_message}\n\nThe focus timer can still run, but Family DNS was not applied.",
-            )
 
-    save_session(session)
-    install_startup()
-    start_lock_session(session, network_preapplied=True)
+def prepare_session(session: dict) -> bool:
+    """Put a durable session record in place before changing any network setting."""
+    try:
+        save_session(session)
+    except Exception as exc:
+        messagebox.showerror("Session not started", f"Could not save session. Network unchanged.\n{exc}")
+        return False
+    try:
+        blocked = session.get("blocked_domains") or []
+        extra = session.get("extra_hosts_lines") or []
+        if blocked or extra:
+            ok, detail = apply_hosts_block(blocked, extra)
+            if not ok and not messagebox.askyesno("StudyLock protection", f"{detail}\nContinue anyway?"):
+                unlock_cleanup(held=False)
+                return False
+        if session.get("use_family_dns", True):
+            ok, detail = apply_family_dns()
+            if not ok:
+                messagebox.showwarning("StudyLock network protection",
+                                       f"{detail}\nFamily DNS could not be fully applied.")
+        install_startup()
+        return True
+    except Exception as exc:
+        unlock_cleanup(held=False)
+        messagebox.showerror("Session cancelled", f"Network recovery was attempted.\n{exc}")
+        return False
 
 
 if __name__ == "__main__":

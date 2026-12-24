@@ -46,5 +46,24 @@ class StartupRecoveryTests(unittest.TestCase):
         self.assertIn("UI failed", show_error.call_args.args[1])
 
 
+    def test_failed_session_write_prevents_network_edits(self):
+        with patch.object(studylock_app, "save_session", side_effect=OSError), \
+             patch.object(studylock_app, "apply_hosts_block") as hosts, \
+             patch.object(studylock_app, "apply_family_dns") as dns, \
+             patch.object(studylock_app.messagebox, "showerror"):
+            self.assertFalse(studylock_app.prepare_session({"blocked_domains": ["example.org"]}))
+        hosts.assert_not_called()
+        dns.assert_not_called()
+
+    def test_failure_after_network_edit_rolls_back(self):
+        with patch.object(studylock_app, "save_session"), \
+             patch.object(studylock_app, "apply_hosts_block", return_value=(True, "")), \
+             patch.object(studylock_app, "apply_family_dns", side_effect=RuntimeError), \
+             patch.object(studylock_app, "unlock_cleanup") as cleanup, \
+             patch.object(studylock_app.messagebox, "showerror"):
+            self.assertFalse(studylock_app.prepare_session({"blocked_domains": ["example.org"]}))
+        cleanup.assert_called_once_with(held=False)
+
+
 if __name__ == "__main__":
     unittest.main()

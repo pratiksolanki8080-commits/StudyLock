@@ -47,7 +47,12 @@ def load_session() -> dict | None:
 
 def save_session(payload: dict) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    temp = STATE_FILE.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        temp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        temp.replace(STATE_FILE)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def clear_session() -> None:
@@ -177,17 +182,19 @@ def apply_hosts_block(
 ) -> tuple[bool, str]:
     """Redirect blocked domains to both 127.0.0.1 and ::1 (IPv4 + IPv6). Requires admin."""
     try:
-        original = HOSTS_PATH.read_text(encoding="utf-8", errors="ignore")
+        original = HOSTS_PATH.read_bytes().decode("utf-8", errors="surrogateescape")
     except PermissionError:
         return False, "Need administrator rights to block websites (hosts file)."
     except Exception as e:
         return False, f"Could not read hosts: {e}"
 
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    if not HOSTS_BACKUP.exists():
-        HOSTS_BACKUP.write_text(original, encoding="utf-8")
-
-    cleaned = _strip_studylock_block(original)
+    try:
+        cleaned = _strip_studylock_block(original)
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        if not HOSTS_BACKUP.exists():
+            HOSTS_BACKUP.write_bytes(original.encode("utf-8", errors="surrogateescape"))
+    except (OSError, ValueError) as exc:
+        return False, f"Hosts unchanged: {exc}"
     lines = [HOSTS_MARKER_BEGIN, "# Managed by StudyLock - do not edit by hand"]
     seen: set[str] = set()
     for d in blocked_domains:
@@ -204,44 +211,46 @@ def apply_hosts_block(
         lines.extend(extra_raw_lines)
     lines.append(HOSTS_MARKER_END)
     block = "\n".join(lines) + "\n"
-    new_content = cleaned.rstrip() + "\n\n" + block
+    new_content = cleaned + ("" if not cleaned or cleaned.endswith("\n") else "\n") + block
     try:
-        HOSTS_PATH.write_text(new_content, encoding="utf-8")
+        HOSTS_PATH.write_bytes(new_content.encode("utf-8", errors="surrogateescape"))
     except PermissionError:
         return False, "Need administrator rights to write hosts file."
     except Exception as e:
         return False, f"Could not write hosts: {e}"
 
     try:
-        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False, **hidden_subprocess_kwargs())
+        subprocess.run(["ipconfig", "/flushdns"], timeout=8, capture_output=True, check=False, **hidden_subprocess_kwargs())
     except Exception:
         pass
     return True, "Website blocks applied."
 
 
-def remove_hosts_block() -> None:
+def remove_hosts_block() -> bool:
     try:
-        original = HOSTS_PATH.read_text(encoding="utf-8", errors="ignore")
+        original = HOSTS_PATH.read_bytes().decode("utf-8", errors="surrogateescape")
         cleaned = _strip_studylock_block(original)
-        HOSTS_PATH.write_text(cleaned.rstrip() + "\n", encoding="utf-8")
-        subprocess.run(["ipconfig", "/flushdns"], capture_output=True, check=False, **hidden_subprocess_kwargs())
-    except Exception:
+        if cleaned == original:
+            return True
+        HOSTS_PATH.write_bytes(cleaned.encode("utf-8", errors="surrogateescape"))
+    except (OSError, ValueError):
+        return False
+    try:
+        subprocess.run(["ipconfig", "/flushdns"], timeout=8, capture_output=True, check=False, **hidden_subprocess_kwargs())
+    except (OSError, subprocess.TimeoutExpired):
         pass
+    return True
 
 
 def _strip_studylock_block(text: str) -> str:
-    out: list[str] = []
-    skipping = False
-    for line in text.splitlines():
-        if line.strip() == HOSTS_MARKER_BEGIN:
-            skipping = True
-            continue
-        if line.strip() == HOSTS_MARKER_END:
-            skipping = False
-            continue
-        if not skipping:
-            out.append(line)
-    return "\n".join(out)
+    lines = text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if line.strip() == HOSTS_MARKER_BEGIN]
+    ends = [i for i, line in enumerate(lines) if line.strip() == HOSTS_MARKER_END]
+    if not starts and not ends:
+        return text
+    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
+        raise ValueError("Hosts markers are incomplete or duplicated. Inspect the file before retrying.")
+    return "".join(lines[:starts[0]] + lines[ends[0]+1:])
 
 
 def _current_week_key() -> str:

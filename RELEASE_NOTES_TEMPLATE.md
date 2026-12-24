@@ -4,14 +4,13 @@ Start on Windows and pair your Android phone if you want pickup reminders.
 
 ## What's New
 
-- **A refreshed Windows desktop workspace** with a dark forest, sage, and warm-gold theme.
-- **Countdown and Flowtime sessions** so you can choose a fixed-length block or work until you are ready to stop.
-- **Distraction controls** for selected Windows apps and websites, with optional hosts-file, DNS, and local-proxy protection.
-- **Android phone accountability** through Wi-Fi pairing, app-switch detection, pickup-like movement alerts, voice reminders, and vibration. A detected phone distraction can pause the Windows timer.
-- **Protected recovery breaks** that keep the session protections active and allow Spotify desktop as a temporary app exception.
-- **Ctrl+J Parking Lot** for saving distracting thoughts without leaving the session.
-- **Active Recall and a spaced review queue** to help revisit topics after a session.
-- **Emergency Network Restore** to recover supported proxy, DNS, and StudyLock hosts-file changes after an interrupted session.
+- **StudyLock Wrapped** adds a 12-week activity grid and weekly cards in Statistics. Your PNG stays on your PC until you share it.
+- **StudyLock Demo** in the Windows Start menu opens a sample dashboard. Real focus sessions are disabled there.
+- **Protection** now lets you skip hosts, DNS and proxy changes. A pre-session confirmation lists the active network options.
+- A 25-minute preset and numbered shortcuts put timer setup within reach. Press **Alt+1** to return home.
+- Spotify now has a second launch route for the Microsoft Store app. If nothing opens, click again.
+- Try Snake or a 30-second Aim Rush round during your final rest. The games close when the timer ends.
+- A required phone scan now has a 15-second confirmation before you can continue offline.
 
 ## Which File Should I Download?
 

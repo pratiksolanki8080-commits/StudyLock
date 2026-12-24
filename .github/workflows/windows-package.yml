@@ -2,10 +2,16 @@ name: Windows desktop package
 
 on:
   workflow_call:
+    secrets:
+      WINDOWS_PFX_BASE64:
+        required: false
+      WINDOWS_PFX_PASSWORD:
+        required: false
   workflow_dispatch:
   push:
     branches:
       - "feat/studylock-pro-desktop-android"
+      - "review/studylock-1.2"
   pull_request:
     branches:
       - "main"
@@ -44,12 +50,36 @@ jobs:
             throw "Emergency recovery script has PowerShell syntax errors."
           }
 
+      - name: Exercise demo and desktop navigation
+        run: python tools/smoke_dashboard.py
+
+      - name: Capture preview artifacts with sample data
+        if: github.ref == 'refs/heads/review/studylock-1.2'
+        continue-on-error: true
+        run: python tools/capture_screenshots.py
+
+      - name: Upload demo screenshots for review
+        if: github.ref == 'refs/heads/review/studylock-1.2'
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyLock-Demo
+          path: assets/screenshots/*.png
+          retention-days: 5
+
       - name: Generate application icons from the supplied StudyLock logo
         run: python tools/make_icon.py
 
       - name: Package StudyLock as a windowed Windows application
         shell: pwsh
         run: pyinstaller --noconfirm --clean --windowed --onefile --uac-admin --name StudyLock --icon assets/StudyLock.ico --add-data "assets/StudyLock.ico;assets" --add-data "assets/studylock-logo.webp.b64;assets" --collect-all customtkinter --collect-all qrcode --collect-all PIL --collect-all pystray --collect-submodules studylock --hidden-import keyboard --hidden-import psutil --hidden-import win32api --hidden-import win32con --hidden-import win32event --hidden-import win32gui --hidden-import win32gui_struct --hidden-import win32timezone --hidden-import pywintypes studylock.py
+
+      - name: Sign dist/StudyLock.exe when configured
+        if: github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || github.workflow == 'Build and publish StudyLock release')
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: ./tools/sign_windows.ps1 -Target "dist/StudyLock.exe"
 
       - name: Stage emergency recovery utility
         shell: pwsh
@@ -100,6 +130,14 @@ jobs:
           if (!(Test-Path $iscc)) { throw "Inno Setup compiler was not found at $iscc" }
           & $iscc "installer\StudyLock.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+      - name: Sign installer/Output/StudyLockSetup.exe when configured
+        if: github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || github.workflow == 'Build and publish StudyLock release')
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: ./tools/sign_windows.ps1 -Target "installer/Output/StudyLockSetup.exe"
 
       - name: Upload Windows installer and portable packages
         uses: actions/upload-artifact@v4

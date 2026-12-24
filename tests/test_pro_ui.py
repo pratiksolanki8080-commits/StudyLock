@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from studylock.pro_ui import StudyLockDesktopApp, _domain, _lines, _profile_requires_phone_scan, _show_only_page
 
@@ -70,6 +70,26 @@ class DesktopUiHelperTests(unittest.TestCase):
 
         app.root.state.assert_called_with("zoomed")
         app.root.lift.assert_called_once_with()
+
+    def test_demo_mode_cannot_start_a_real_focus_session(self) -> None:
+        app = object.__new__(StudyLockDesktopApp)
+        app.demo_mode = True
+        app.root = MagicMock()
+
+        with patch("studylock.pro_ui.messagebox.showinfo") as show_info:
+            app._start_session()
+
+        show_info.assert_called_once()
+        app.root.destroy.assert_not_called()
+
+    def test_demo_mode_does_not_write_user_preferences(self) -> None:
+        app = object.__new__(StudyLockDesktopApp)
+        app.demo_mode = True
+
+        with patch("studylock.pro_ui._settings_path") as settings_path:
+            app._save_preferences()
+
+        settings_path.assert_not_called()
 
 
 if __name__ == "__main__":

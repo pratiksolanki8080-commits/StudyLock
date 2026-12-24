@@ -1,6 +1,6 @@
 ; StudyLock Windows installer
 #define AppName "StudyLock"
-#define AppVersion "1.1.0"
+#define AppVersion "1.2.0"
 #define AppPublisher "StudyLock"
 #define AppExeName "StudyLock.exe"
 
@@ -31,6 +31,7 @@ Source: "..\dist\recovery\Run-StudyLock-Emergency-Restore.bat"; DestDir: "{app}\
 Source: "..\dist\recovery\EMERGENCY-RESTORE-README.txt"; DestDir: "{app}\Recovery"; Flags: ignoreversion
 
 [Icons]
+Name: "{group}\StudyLock Demo"; Filename: "{app}\{#AppExeName}"; Parameters: "--demo"
 Name: "{group}\StudyLock"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\StudyLock"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 Name: "{group}\StudyLock Emergency Restore"; Filename: "{app}\Recovery\Run-StudyLock-Emergency-Restore.bat"

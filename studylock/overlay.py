@@ -15,6 +15,7 @@ from studylock.sounds import (
     AUDIO_PRESETS,
     is_binaural_preset,
     launch_spotify,
+    raise_spotify_window,
     pause_spotify_media,
     play_loop,
     play_once,
@@ -595,18 +596,41 @@ class StudyOverlay:
             font=("Segoe UI", 10, "bold"),
         ).pack(side="left", padx=6)
 
-        if self.require_phone_lock and not st["paired"]:
-            tk.Button(
+        if self.require_phone_lock and not st["paired"] and not self._skipped_phone_req:
+            # Give a required scan a deliberate fallback when Wi-Fi is unavailable.
+            def request_skip() -> None:
+                if self.phone_lock.check_status()["paired"]:
+                    close_card(False)
+                    return
+                skip.configure(state="disabled")
+                def countdown(left: int) -> None:
+                    if not skip.winfo_exists():
+                        return
+                    if left:
+                        skip.configure(text=f"Try pairing · {left}s")
+                        skip.after(1000, countdown, left - 1)
+                    else:
+                        skip.configure(text="Confirm offline study", state="normal", command=confirm_skip)
+                countdown(15)
+
+            def confirm_skip() -> None:
+                offline = not self.phone_lock.check_status()["paired"]
+                if offline:
+                    self.urge_count += 1
+                close_card(offline)
+
+            skip = tk.Button(
                 btn_row,
-                text="Continue without phone",
-                command=lambda: close_card(True),
+                text="Can't pair? Study offline",
+                command=request_skip,
                 bg=INPUT,
                 fg=MUTED,
                 relief="flat",
                 padx=12,
                 pady=8,
                 font=("Segoe UI", 9),
-            ).pack(side="left", padx=6)
+            )
+            skip.pack(side="left", padx=6)
 
     def _on_space(self, event) -> None:
         if isinstance(event.widget, (tk.Entry, tk.Text)):
@@ -1447,6 +1471,8 @@ class StudyOverlay:
         now = time.time()
         duration_seconds = max(60, int(duration_minutes) * 60)
         self._break_active = True
+        self._rest_game = None
+        self._spotify_attempts = 0
         self._break_final = bool(final)
         self._break_started_unix = now
         self._break_end_unix = now + duration_seconds
@@ -1502,7 +1528,7 @@ class StudyOverlay:
         ).pack()
         tk.Label(
             frame,
-            text="Step away from the work, not into a distraction spiral.",
+            text="Focus complete" if final else "Time to recharge",
             font=("Segoe UI", 21, "bold"),
             fg=FG,
             bg=CARD,
@@ -1533,7 +1559,7 @@ class StudyOverlay:
         self._break_timer_lbl = timer
         status = tk.Label(
             frame,
-            text="The timer resumes automatically when this rest ends.",
+            text="Games close automatically at zero." if final else "Focus resumes automatically at zero.",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=CARD,
@@ -1558,7 +1584,7 @@ class StudyOverlay:
         ).pack(side="left", padx=6)
         tk.Button(
             actions,
-            text="Return to focus now",
+            text="Finish rest" if final else "Return to focus now",
             command=self._end_protected_break,
             bg=INPUT,
             fg=FG,
@@ -1569,9 +1595,17 @@ class StudyOverlay:
             font=("Segoe UI", 10, "bold"),
         ).pack(side="left", padx=6)
 
+        if final:
+            games = tk.Frame(frame, bg=CARD)
+            games.pack(pady=(12, 0))
+            for title in ("Snake", "Aim Rush"):
+                tk.Button(games, text=title, command=lambda name=title: self._open_rest_game(name),
+                          bg=SAGE_DARK, fg=FG, relief="flat", padx=16, pady=6,
+                          font=("Segoe UI", 10, "bold")).pack(side="left", padx=5)
+
         tk.Label(
             frame,
-            text="No games or social feeds during this rest. Spotify desktop is allowed temporarily; other app rules stay active.",
+            text="Spotify hidden? Click again to try the Store app. Explicit blocks still apply.",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=CARD,
@@ -1581,16 +1615,45 @@ class StudyOverlay:
         self._last_tick_unix = now
         self.root.after(0, self._tick)
 
+    def _open_rest_game(self, name: str) -> None:
+        if not self._break_active or not self._break_final or time.time() >= self._break_end_unix:
+            return
+        if self._rest_game is not None and self._rest_game.winfo_exists():
+            self._rest_game.lift()
+            self._rest_game.focus_set()
+            return
+        from studylock.games.games_core import _game_aim, _game_snake
+        # Parent to the shield. Its destruction also cancels game-owned Tk timers.
+        game = tk.Toplevel(self._break_frame, bg=BG)
+        self._rest_game = game
+        game.transient(self.root)
+        game.resizable(False, False)
+        tk.Button(game, text="Back to rest", command=game.destroy, bg=CARD, fg=SAGE,
+                  relief="flat", pady=7).pack(fill="x")
+        {"Snake": _game_snake, "Aim Rush": _game_aim}[name](game)
+
     def _open_break_spotify(self) -> None:
-        # The focus window is not topmost, so Spotify can come forward while
-        # the protected-rest panel remains behind it.
-        result = launch_spotify()
-        self._break_spotify_native = result == "desktop"
+        if not self._break_active or self._finished or time.time() >= self._break_end_unix:
+            return
+        if "spotify.exe" in self.blocked_apps:
+            self._break_status_lbl.config(
+                text="Spotify is in Blocked applications. Remove it before your next session.", fg=AMBER)
+            return
+        web_allowed = not self.allowed_apps or any(
+            self._is_allowed_proc(app) for app in ("chrome", "msedge", "firefox", "brave")
+        )
+        result = launch_spotify(
+            prefer_store=bool(self._spotify_attempts % 2), allow_web=web_allowed,
+        )
+        self._spotify_attempts += 1
+        self._break_spotify_native |= result == "desktop"
         if self._break_status_lbl is None:
             return
         if result == "desktop":
+            # A cold start can accept the URI before creating a window.
+            self._break_frame.after(900, self._raise_break_spotify)
             self._break_status_lbl.config(
-                text="Spotify desktop opened. It will be paused when this protected rest ends.",
+                text="Launch requested. Choose Play in Spotify. StudyLock will request a pause at zero.",
                 fg=SAGE,
             )
         elif result == "web":
@@ -1600,7 +1663,7 @@ class StudyOverlay:
             )
         else:
             self._break_status_lbl.config(
-                text="Spotify could not be opened. Check its installation or your default browser.",
+                text="Install Spotify desktop or check its Windows default app settings.",
                 fg=DANGER,
             )
             self._restore_focus_window(take_focus=True)
@@ -1608,6 +1671,14 @@ class StudyOverlay:
 
         # The shield remains active behind Spotify; app/site guards remain active.
         # Focus is restored by _end_protected_break when the rest timer expires.
+
+    def _raise_break_spotify(self) -> None:
+        if (self._break_active and self._break_spotify_native and not self._finished
+                and time.time() < self._break_end_unix and not raise_spotify_window()):
+            self._break_status_lbl.config(
+                text="Still opening? Try Alt+Tab or click Open Spotify again for the Store app.",
+                fg=AMBER,
+            )
 
     def _end_protected_break(self) -> None:
         if not self._break_active or self._finished:
@@ -1683,9 +1754,8 @@ class StudyOverlay:
         if left <= 0:
             self._end_protected_break()
             return
-        self.root.after(500, self._tick)
-
-
+        # A manual return already schedules a focus tick. Ignore a stale rest tick.
+        self.root.after(500, lambda: self._tick() if self._break_active else None)
 
     @staticmethod
     def _fmt(secs: float) -> str:
