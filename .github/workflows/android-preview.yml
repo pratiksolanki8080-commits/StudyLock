@@ -1,0 +1,30 @@
+name: Verified Android preview
+on:
+  push:
+    branches: [review/phone-study-list]
+    paths: [.github/workflows/android-preview.yml]
+permissions: {}
+jobs:
+  preview:
+    if: github.event.before == '0543bcf4569cf8b18374643f6d9562024197d701' && github.event.head_commit.message == 'Publish checked Android preview 3'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51717553011
+          name: StudyLock-Android-APK
+      - name: Verify tested binary and create a separate pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s  StudyLock-Android.apk\n' '1bcf86a05e0169148aba41d4d57f31973f5996f302f2a9badeba1c78e4114f7f' > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          gh release create android-1.3-preview3 StudyLock-Android.apk SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target '0543bcf4569cf8b18374643f6d9562024197d701' --prerelease --latest=false \
+            --title 'StudyLock Android 1.3 preview 3' \
+            --notes 'Android 8+ preview. Choose apps and exact pages, set an early-exit password and optionally filter adult domains in Study Reader. Android 9+ includes a Private DNS setup shortcut. Filtering can miss sites. The debug signature may differ from previous installs. Finish any session and save preferences before uninstalling an older build. Windows downloads remain on the stable release.'
