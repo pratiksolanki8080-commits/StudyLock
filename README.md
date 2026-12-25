@@ -23,6 +23,8 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 **[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
 
+**Windows v1.3.1** includes Quick add. Android is unchanged from v1.3.0. If it is installed, keep it and your saved settings.
+
 **Updating from a preview?** Finish your session first. Windows may show an unsigned publisher warning. If Android reports a signing conflict, record your settings before uninstalling. Uninstalling clears saved passwords and lists.
 
 **Choose one Windows download.** The Android app is optional. [View the latest release](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest) or [download SHA-256 checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/SHA256SUMS.txt).
@@ -50,7 +52,8 @@ These are actual desktop views captured with sample data on a virtual Linux disp
 
 - **Windows** · Open **Protection → Set exit password**. Use **Change or remove exit password** with your current password to edit it. Windows remembers your application and website lists when you start a session or close the dashboard normally.
 - **Android** · Set the exit password once in Study list or Pin mode. Before your next session, tap **Change saved exit password** in the Study list dialog to change it. Study list reuses your last started app and site selections. Passwords stay separate on each device. Keep yours available, especially if the PC goes offline.
-- **YouTube shortcut** · Open **Websites & apps → Add YouTube in Brave**. This allows Brave windows and its shortcut launcher, removes YouTube from Always block and enables video delivery hosts. It cannot distinguish the installed shortcut from normal Brave tabs. Keep strict website filtering on for other sites. Blocked keywords and explicit rules still apply.
+- **Browser shortcuts** · Open **Websites & apps → Quick add**. Pick YouTube, Gemini, ChatGPT, Wikipedia, GitHub or Khan Academy. Choose Brave, Chrome, Microsoft Edge, Firefox, Opera, Vivaldi or **Website only**, then **Review & add**. Review any removal from Always block. **Undo** reverses the last addition before further edits.
+- **Browser limits** · A shortcut can share its process with other browser windows. Browser permissions cover all those windows, and sites are allowed across browsers. Adding a different browser keeps the old one allowed until you remove it from Allowed applications. Keep strict filtering on. A site preset adds its main domains and selected dependencies. Some embedded content or logins may need extra domains.
 - **Offline phone protection** · Once paired, the phone continues its countdown during a PC outage. [Offline timer and optional uninstall guard](android/README.md#optional-uninstall-guard).
 
 ## First session

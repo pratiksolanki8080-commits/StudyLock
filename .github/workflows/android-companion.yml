@@ -2,6 +2,10 @@ name: Android companion APK
 
 on:
   workflow_call:
+    inputs:
+      reuse_android_130:
+        type: boolean
+        default: false
     secrets:
       ANDROID_KEYSTORE_BASE64:
         required: false
@@ -25,7 +29,29 @@ permissions:
   contents: read
 
 jobs:
+  unchanged-android:
+    if: inputs.reuse_android_130
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify unchanged Android source and preserve installed signing identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code 292e185bfe5ec906a7091f2253d713c607162ea3 HEAD -- android/
+          gh release download v1.3.0 --pattern StudyLock-Android.apk --repo "$GITHUB_REPOSITORY"
+          echo "e363a2cdf1836c13674e034eef7cebbe603b31982bd8df548d1c1f976aa9023e  StudyLock-Android.apk" | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyLock-Android-APK
+          path: StudyLock-Android.apk
+          if-no-files-found: error
+
   build-android:
+    if: ${{ !inputs.reuse_android_130 }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository

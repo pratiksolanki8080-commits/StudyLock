@@ -28,7 +28,13 @@ def main():
             app._vars["network_off"].set(True)
             app.demo_mode = False
             with patch("studylock.pro_ui.messagebox.askokcancel", return_value=True):
-                app._add_youtube()
+                app.quick_site.set("YouTube")
+                app.quick_browser.set("Brave")
+                original = app._boxes["custom_blocked_domains"].get("1.0", "end-1c")
+                app._quick_add()
+                app._undo_rules()
+                assert app._boxes["custom_blocked_domains"].get("1.0", "end-1c") == original
+                app._quick_add()
             with patch("studylock.pro_ui.simpledialog.askstring", side_effect=["demo-only"]*2):
                 app._manage_password()
             from studylock.pro_ui import _read_preferences
