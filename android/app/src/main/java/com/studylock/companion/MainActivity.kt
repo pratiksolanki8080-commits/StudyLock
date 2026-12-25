@@ -27,6 +27,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+    private lateinit var familySwitch: android.widget.Switch
     private lateinit var pairingCard: LinearLayout
     private lateinit var urlInput: EditText
     private lateinit var statusLine: TextView
@@ -194,13 +195,26 @@ class MainActivity : Activity() {
         startButton = actionButton("Start phone monitoring", sage) { startMonitoring() }
         connection.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
 
+        val filters = card(body, "Adult site filter", "In Study Reader, Cloudflare Families checks domain names. Unknown sites stay closed.")
+        familySwitch = android.widget.Switch(this).apply {
+            text = "Block in Study Reader"
+            textSize = 16f
+            minHeight = dp(48)
+            setTextColor(textColor)
+            setOnCheckedChangeListener { _, checked ->
+                if (!focusPrefs().getBoolean("monitoring_active", false)) {
+                    focusPrefs().edit().putBoolean("family_filter", checked).apply()
+                }
+            }
+        }
+        filters.addView(familySwitch)
         if (Build.VERSION.SDK_INT >= 28) {
-            body.addView(actionButton("Block adult sites · Private DNS setup", Color.rgb(39, 58, 44)) {
+            filters.addView(actionButton("Set up for the whole phone  →", Color.rgb(39, 58, 44)) {
                 familyDnsSetup()
-            })
+            }, LinearLayout.LayoutParams(-1, -2))
         }
 
-        val access = card(body, "Monitoring permissions & background reliability", "Usage Access detects app switching. Notifications show when monitoring is active. Battery optimisation can delay or stop background work on some phones.")
+        val access = card(body, "Permissions", "Usage Access detects app switching. Notifications show when monitoring is active. Battery optimisation can delay or stop background work on some phones.")
         access.addView(actionButton("Open Usage Access settings", Color.rgb(39, 58, 44)) {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
@@ -253,13 +267,15 @@ class MainActivity : Activity() {
         if (!isBatteryOptimisationDisabled()) permissions.add("battery optimisation active")
         val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
         val monitoring = prefs.getBoolean("monitoring_active", false)
+        familySwitch.isEnabled = !monitoring
+        familySwitch.isChecked = prefs.getBoolean("family_filter", false)
         pairingCard.visibility = if (monitoring) android.view.View.GONE else android.view.View.VISIBLE
         showTools(monitoring)
         urlInput.isEnabled = !monitoring
         startButton?.isEnabled = !monitoring
         startButton?.text = if (monitoring) "Monitoring active" else "02   Choose apps or pin screen"
         val prefix = if (monitoring) "Monitoring active" else if (permissions.isEmpty()) "Ready" else "Needs attention"
-        val pinInfo = "Pinning is optional"
+        val pinInfo = if (pinned()) "Screen pinned" else "Screen unpinned"
         val permissionText = permissions.joinToString(" · ").ifEmpty { "permissions ready" }
         statusLine.text = prefix + " · " + permissionText + " · " + pinInfo
         statusLine.setTextColor(if (permissions.isEmpty()) sage else gold)

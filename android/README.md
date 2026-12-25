@@ -10,11 +10,11 @@ This is the native Android accountability companion for a Windows StudyLock sess
 4. For reliable background monitoring, set battery use to **Unrestricted** / **Don't optimise**, where your manufacturer provides that setting.
 5. Start a Windows focus session with the QR phone companion enabled.
 6. Scan the Windows QR code, open the pairing page, and tap **Open Android companion**.
-7. Tap **Choose apps & start** and open **Allowed apps**. Search and check the apps you need. Confirm with **Done**.
+7. Tap **Choose apps or pin screen** and open **Allowed apps**. Search and check the apps you need. Confirm with **Done**.
 
 8. Fill in allowed sites and exceptions if needed. Tap **Next**. Set and repeat a unique session password (6–128 characters). Tap **Start focus**.
 
-### Strict Study list (1.3 preview 2)
+### Strict Study list (1.3 preview 4)
 
 Use **Unlock with password** to end early, even if the PC connection drops. A study partner can set the password for you with your consent. A normal end signal from the PC releases the session automatically. The verifier is stored locally and cleared at session end. Losing connectivity can prevent the end signal arriving, so keep the password available. The phone owner can still disable Accessibility, disconnect the VPN or stop the app in Android Settings. The Windows timer may pause.
 
@@ -26,15 +26,20 @@ Use **Unlock with password** to end early, even if the PC connection drops. A st
 
 Replace example names with the actual addresses. A blocked path also excludes child paths and ignores fragments and extra query parameters. A block containing a query requires its query fields. The reader checks redirects, uses exact hosts and treats alternate URLs as separate addresses. Exact mode requires matching query fields and can reject redirects. If a page has other aliases or download hosts, allow only the lesson URLs you need.
 
-**Only Study Reader online** is optional. With Android VPN consent it temporarily pauses IPv4 and IPv6 traffic for ordinary launcher apps detected at session start, including selected ones. Use it for offline tools like calculators. It can interrupt messages, calls in chat apps, downloads and sync. It does not inspect or forward packets. StudyLock, Home, Settings, essential system apps and packages outside the launcher list are excluded. It does not cover other profiles or apps installed during a session. Android allows one VPN per profile. Leave this off if you use another VPN. Check for **App internet paused** after starting. Without this indicator the reader rules still apply inside StudyLock, but other apps may have internet access.
+### Essentials and Gemini
 
-### Other modes
+Recognized Phone, Messages, Gmail, Calculator, Calendar and Clock apps are checked and locked in Study list. Detection uses default handlers, known package names and system app categories. Check the list for manufacturer-specific versions. Choosing Gemini includes its Google host, so Google Search also becomes available. For a narrower session leave Gemini and Google unchecked.
 
-**Other modes** offers the previous pin and alert options without an exit password. They cannot be selected during an active session.
+**Pause internet for unlisted apps** creates a local VPN for unlisted launcher apps at session start. Selected apps keep internet unless you also turn on **Also pause selected study apps**. That extra pause stops Gemini and sync in other selected apps. Essentials, system controls and StudyLock are exempt. No packets are forwarded. Leave both off if you use another VPN. Other profiles and later installs are outside its scope.
 
+### Block Reels and Shorts
+
+Allow YouTube or Instagram if needed. Switch on **Block Reels & Shorts** and grant the separate **StudyLock · Shorts and Reels** Accessibility service. It uses screen access to find visible player controls by ID and goes back on detection. Only use it if comfortable with this permission. The original app guard still works without it. Direct Shorts and Reels paths are also filtered in Reader. App updates, embedded video or alternate players may evade detection. Leave both apps unselected for stricter blocking.
+
+### Choose a mode
 
 - **Study list** keeps your selected apps usable. Enable the optional StudyLock app guard in Android Accessibility, return, search for trusted apps and check their names. Home, Settings, the active keyboard and essential phone controls remain available. Unlisted launchable apps are sent Home when detected. Android may delay or miss events, especially in split screen, and some devices restrict sideloaded accessibility services.
-- **Pin StudyLock** asks Android to keep StudyLock on screen. Use this when the phone should stay put.
+- **Pin StudyLock** asks Android to keep StudyLock on screen. Set a session password and confirm the Android prompt. If the panel says Screen not pinned, enable App pinning in Android Settings and tap Retry. Switching to essentials requires leaving pinning. Android controls unpinning and uninstall.
 - **Alerts only** keeps the PC reminders without pinning or redirecting apps.
 
 For a calculator or note-taking session, turn off **Alert on screen-off movement** so picking up the phone to study does not trigger a movement alert. Review the saved choices each time. The Windows alarm configuration still applies.
@@ -53,6 +58,9 @@ Use **Park a thought on PC** to send a short note over the paired Wi-Fi connecti
 4. Check a wrong password, correct password and normal Windows completion. Verify a later alerts-only session does not enforce the saved list.
 5. Check Internet Archive path exclusions with tracking parameters. Test exact pages and verify different hosts stay blocked.
 6. Test VPN consent denial and revocation, IPv4 and IPv6 blocking in a selected browser-capable app, continued PC sync and reader access. Confirm normal app networking returns on session end.
+
+7. Check locked essential rows, launch Gemini with the extra pause off and try Google Search. Confirm a regular YouTube lesson and Instagram messages stay accessible. Test both video feeds, then disable the feature and try again.
+8. Decline the Android pin prompt, retry and confirm. Verify password exit and normal PC completion release the pin.
 
 The PC and phone should be connected to the same Wi-Fi/LAN. The PC remains the authoritative timer.
 
@@ -111,8 +119,8 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`; the s
 
 ## Optional adult-site filtering
 
-- **Study list → Block adult sites in Study Reader** (Android 8+). Only approved hosts are checked. Each navigation checks the host and new redirect hosts with Cloudflare Families, including sites you explicitly allowed. If verification fails, the reader keeps the page closed. There is no background scanning or downloaded domain database.
-- **Block adult sites · Private DNS setup** (Android 9+). Note your previous setting, tap **Copy & open settings**, search for **Private DNS**, select provider hostname, paste `family.cloudflare-dns.com` and save. This remains active beyond a session. Restore the old setting if connectivity fails or to disable it.
+- **Adult site filter → Block in Study Reader** on the home screen (Android 8+). Only approved hosts are checked. Each navigation checks the host and new redirect hosts with Cloudflare Families, including sites you explicitly allowed. If verification fails, the reader keeps the page closed. There is no background scanning or downloaded domain database.
+- **Set up for the whole phone** (Android 9+). Note your previous setting, tap **Copy & open settings**, search for **Private DNS**, select provider hostname, paste `family.cloudflare-dns.com` and save. This remains active beyond a session. Restore the old setting if connectivity fails or to disable it.
 - To test, try [Cloudflare's harmless test domain](https://nudity.testcategory.com/) and an ordinary approved article separately. For a reader-only test, leave Android DNS unchanged and add both addresses to the Study list. With filtering on, expect the filter message only for the test domain.
 
-[Cloudflare Families](https://developers.cloudflare.com/1.1.1.1/setup/android/) filters known adult and malware domains. It can miss new sites, misclassify domains or allow mixed-content platforms. Apps using their own DNS or VPN may bypass system DNS. Use exact pages and **Only Study Reader online** for tighter study sessions. Neither filter inspects page content.
+[Cloudflare Families](https://developers.cloudflare.com/1.1.1.1/setup/android/) filters known adult and malware domains. It can miss new sites, misclassify domains or allow mixed-content platforms. Apps using their own DNS or VPN may bypass system DNS. Use exact pages and **Also pause selected study apps** for tighter study sessions. Neither filter inspects page content.

@@ -197,7 +197,9 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
         setColor(android.graphics.Color.rgb(16, 28, 21))
         cornerRadius = pad.toFloat()
     })
-    dialog.setOnShowListener { feedState() }
+    dialog.window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener { focused ->
+        if (focused) feedState()
+    }
     fun launch(mode: String, key: String?, rules: Pair<Set<String>, Set<String>>? = null) {
         if (isDestroyed || isFinishing || prefs.getBoolean("monitoring_active", false)) return
         if (rules != null && !FocusGuard.connected) {

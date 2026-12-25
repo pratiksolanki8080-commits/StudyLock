@@ -40,8 +40,8 @@ internal object PhonePolicy {
 
 internal fun Context.requiredApps(): Set<String> = buildSet {
     addAll(PhonePolicy.essentials)
-    Telephony.Sms.getDefaultSmsPackage(this@requiredApps)?.let { add(it) }
-    getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let { add(it) }
+    runCatching { Telephony.Sms.getDefaultSmsPackage(this@requiredApps) }.getOrNull()?.let { add(it) }
+    runCatching { getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()?.let { add(it) }
     for (category in listOf(Intent.CATEGORY_APP_CALCULATOR, Intent.CATEGORY_APP_CALENDAR)) {
         packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0)
             .filter { it.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }
