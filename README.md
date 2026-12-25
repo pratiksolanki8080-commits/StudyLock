@@ -23,11 +23,13 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 **[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
 
-**1.3 preview 5 · Windows and Android fixes**
+**Android preview 6 · Offline protection** — [Download APK (291 KB)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview6/StudyLock-Android.apk?download=1) · [Checksum](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview6/SHA256SUMS.txt)
 
-[Windows installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLockSetup.exe?download=1) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock.exe?download=1) · [Portable ZIP with recovery](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock-Portable-Windows.zip?download=1) · [Android APK · 283 KB](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock-Android.apk?download=1) · [Checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/SHA256SUMS.txt)
+Start **Study list** in the installed app and wait for **PC connected**. If the laptop sleeps, shuts down or loses Wi-Fi, the phone keeps blocking unlisted apps for the remaining countdown. Flowtime and sessions without a first sync use your chosen offline backup duration. [How offline protection works](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview6/android/README.md#offline-protection-13-preview-6)
 
-Choose one Windows preview for Gemini and ChatGPT uploads. Install the Android preview for quieter reminders. Use both for the updated pairing behavior. Preview Windows builds are unsigned. Android is debug-signed. Finish your session and note your settings before removing an older APK if Android rejects the update. Uninstalling clears app data.
+**Windows preview 5** · [Windows installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLockSetup.exe?download=1) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock.exe?download=1) · [Portable ZIP with recovery](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock-Portable-Windows.zip?download=1) · [Checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/SHA256SUMS.txt)
+
+Choose one Windows preview for Gemini and ChatGPT uploads. Windows preview 5 works with Android preview 6. Use both for the updated pairing behavior. Preview Windows builds are unsigned. Android is debug-signed. Finish your session and note your settings before removing an older APK if Android rejects the update. Uninstalling clears app data.
 
 **Choose one Windows download.** The Android app is optional. [View the latest release](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest) or [download SHA-256 checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/SHA256SUMS.txt).
 
@@ -102,7 +104,7 @@ After installation, launch it from the desktop shortcut or Start menu. You do no
 7. Tap **Open Android companion**.
 8. In the preview, tap **Choose apps or pin screen**. Use **Study list** for allowed apps or **Pin StudyLock instead** for one screen. Set a password for early exit. The stable APK requests pinning when you start monitoring.
 
-**Preview permissions.** Choosing Gemini also enables the Google app, including Search. The optional Shorts and Reels service needs Accessibility screen access to detect player controls in YouTube and Instagram. Detection runs locally and varies by app version. [Preview privacy guide](https://github.com/pratiksolanki8080-commits/StudyLock/blob/studylock-1.3-preview5/PRIVACY.md)
+**Preview permissions.** Choosing Gemini also enables the Google app, including Search. The optional Shorts and Reels service needs Accessibility screen access to detect player controls in YouTube and Instagram. Detection runs locally and varies by app version. [Preview privacy guide](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview6/PRIVACY.md)
 
 ### Android accountability alerts
 
