@@ -45,6 +45,6 @@ internal fun MainActivity.askForAdmin(): Boolean {
     val prompt = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this, SessionAdmin::class.java))
         .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-            "Android requires deactivation before uninstall. StudyLock requests no device policies. Turn off anytime in StudyLock or Settings → Device admin apps.")
+            "Android requires deactivation before uninstall. StudyLock requests no device policies. Turn off anytime in Android Settings → Device admin apps.")
     return runCatching { startActivityForResult(prompt, 71) }.isSuccess
 }

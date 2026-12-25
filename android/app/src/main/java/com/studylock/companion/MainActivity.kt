@@ -544,11 +544,8 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         }
         if (adminEnabled()) {
-            add("Uninstall guard on · turn off") {
-                releaseAdmin()
-                Toast.makeText(this, "Deactivation requested. Check Settings → Device admin apps if still active.", Toast.LENGTH_LONG).show()
-                tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1000L)
-            }
+            panel.addView(label("Uninstall guard on · releases at session end. " +
+                "For recovery, open Android Settings → Device admin apps.", 13f, sage))
         } else if (mode != StudyRules.ALERT) {
             panel.addView(label("Uninstall guard off", 13f, muted))
         }
