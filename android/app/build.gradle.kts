@@ -38,8 +38,8 @@ android {
         applicationId = "com.studylock.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.3.0-preview5"
+        versionCode = 9
+        versionName = "1.3.0-preview6"
     }
 
     signingConfigs {

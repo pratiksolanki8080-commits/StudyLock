@@ -133,6 +133,17 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
     ).map { it.activityInfo.packageName }.toSet()
     var apps = ((prefs.getStringSet("focus_apps", emptySet()).orEmpty() -
         (browserPackages() - PhonePolicy.GEMINI)) + required).intersect(installed)
+    var minutes = prefs.getInt("offline_minutes", 60)
+    val backup = button("Offline backup  ·  $minutes min")
+    backup.setOnClickListener {
+        val durations = listOf(15, 30, 45, 60, 90, 120, 180, 240)
+        AlertDialog.Builder(this).setTitle("Flowtime or no first sync")
+            .setItems(durations.map { "$it minutes" }.toTypedArray()) { _, index ->
+                minutes = durations[index]
+                backup.text = "Offline backup  ·  $minutes min"
+            }.setNegativeButton("Cancel", null).show()
+    }
+    note("If the PC goes offline, your phone finishes the remaining countdown. Flowtime uses this backup limit from the last sync.")
     val motion = option("Alert on screen-off movement", false)
     val pin = button("▣   Pin StudyLock instead")
     note("Pin keeps one screen open. Choose Study list below to use multiple apps.")
@@ -214,7 +225,7 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
             .putBoolean("block_feeds", feeds.isChecked)
             .putBoolean("pause_selected", strict.isChecked)
             .putStringSet("session_essentials", required.intersect(installed))
-        edit.putString("focus_mode", mode).putBoolean("motion_enabled", motion.isChecked)
+        edit.putInt("offline_minutes", minutes).putString("focus_mode", mode).putBoolean("motion_enabled", motion.isChecked)
             .putBoolean("reader_only", rules != null && offline.isChecked)
             .putInt("interruptions", 0).apply()
         dialog.dismiss()

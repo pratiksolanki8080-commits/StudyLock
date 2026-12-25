@@ -14,7 +14,18 @@ This is the native Android accountability companion for a Windows StudyLock sess
 
 8. Fill in allowed sites and exceptions if needed. Tap **Next**. Set and repeat a unique session password (6–128 characters). Tap **Start focus**.
 
-### Strict Study list (1.3 preview 4)
+### Offline protection (1.3 preview 6)
+
+Use the installed Android app and start **Study list** with Accessibility enabled. Wait for **PC connected**. A QR browser tab alone cannot block apps.
+
+- If Windows shuts down, sleeps or loses Wi-Fi, the phone continues its last synced countdown using Android elapsed time, including sleep. The phone marks the PC offline after eight seconds without a valid update. Changing the phone clock does not shorten it.
+- For Flowtime or a missing first sync, set **Offline backup** before starting (15–240 minutes, default 60). Flowtime uses the limit from the last contact. The fallback does not replace a synced countdown.
+- Returning to the same live PC session automatically updates the timer. The PC may have paused. A restarted PC may issue a different pairing link. In that case the phone keeps its local timer. Use your session password and pair again if needed.
+- Normal PC completion, local offline expiry or your session password ends protection. Alerts only does not block apps. Android still controls unpinning, force-stop, uninstall and Accessibility. Rebooting the phone invalidates elapsed time and clears the session on the next check.
+
+**Quick check:** Pair a five-minute countdown, allow Calculator and wait for PC connected. Shut the laptop down. After ten seconds verify that Calculator opens, an unlisted app returns Home and the timer still counts down. Confirm offline expiry, then repeat with an early password exit.
+
+### Strict Study list
 
 Use **Unlock with password** to end early, even if the PC connection drops. A study partner can set the password for you with your consent. A normal end signal from the PC releases the session automatically. The verifier is stored locally and cleared at session end. Losing connectivity can prevent the end signal arriving, so keep the password available. The phone owner can still disable Accessibility, disconnect the VPN or stop the app in Android Settings. The Windows timer may pause.
 
@@ -62,7 +73,7 @@ Use **Park a thought on PC** to send a short note over the paired Wi-Fi connecti
 7. Check locked essential rows, launch Gemini with the extra pause off and try Google Search. Confirm a regular YouTube lesson and Instagram messages stay accessible. Test both video feeds, then disable the feature and try again.
 8. Decline the Android pin prompt, retry and confirm. Verify password exit and normal PC completion release the pin.
 
-The PC and phone should be connected to the same Wi-Fi/LAN. The PC remains the authoritative timer.
+The PC and phone should be connected to the same Wi-Fi/LAN. Windows controls the timer while connected.
 
 ## What it monitors
 

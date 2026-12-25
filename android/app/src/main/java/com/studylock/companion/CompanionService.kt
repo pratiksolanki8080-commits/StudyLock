@@ -8,7 +8,6 @@ import android.net.VpnService
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -26,8 +25,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.provider.Settings
-import android.telecom.TelecomManager
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
 import android.util.Log
@@ -109,6 +106,15 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
 
     private val handler = Handler(Looper.getMainLooper())
     private val network = Executors.newSingleThreadExecutor()
+    private val localChecks = Executors.newSingleThreadExecutor()
+    private val checking = AtomicBoolean(false)
+    @Volatile private var visibleForPc = true
+    private var sessionId: String? = null
+    private val boot by lazy { bootCounter() }
+
+    private fun current() = running === this && sessionId != null &&
+        sessionId == focusPrefs().getString("session_id", null)
+
     private val pollInFlight = AtomicBoolean(false)
     @Volatile private var sessionUrl = ""
     private var lastMagnitude = 9.81f
@@ -123,6 +129,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     internal fun studyReturned() {
         foregroundEpoch++
         lastForeground = ""
+        visibleForPc = true
         outside = false
         attention.reset()
         setReturnRequired(false)
@@ -222,7 +229,12 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        sessionId = focusPrefs().getString("session_id", null)
         running = this
+        if (focusPrefs().clock().expired(android.os.SystemClock.elapsedRealtime(), boot)) {
+            finishPhoneSession()
+            return START_NOT_STICKY
+        }
         refreshMotion()
         startNetworkPause()
         if (!loopStarted) {
@@ -273,33 +285,13 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         }
     }
 
+    // No socket operation or Wi-Fi timeout can stall the local guard or expiry check.
     private val pollRunnable = object : Runnable {
         override fun run() {
-            if (sessionUrl.isBlank()) return
-            if (!pollInFlight.compareAndSet(false, true)) {
-                handler.postDelayed(this, 1800L)
-                return
-            }
-            network.execute {
+            if (!current() || expireOfflineSession()) return
+            handler.postDelayed(this, 1800L)
+            if (checking.compareAndSet(false, true)) localChecks.execute {
                 try {
-                    val state = getJson("/api/state")
-                    if (state != null) {
-                        val oldPickup = pickupEnabled()
-                        currentConfig = state.optJSONObject("android_companion") ?: JSONObject()
-                        if (oldPickup != pickupEnabled()) handler.post { refreshMotion() }
-                        if (state.optBoolean("ended", false) || !currentConfig.optBoolean("enabled", true)) {
-                            handler.post {
-                                if (running === this@CompanionService) {
-                                    focusPrefs().endSession()
-                                    releaseNetwork()
-                                    sendBroadcast(Intent(ACTION_SESSION_ENDED).setPackage(packageName))
-                                    stopSelf()
-                                }
-                            }
-                            return@execute
-                        }
-                    }
-
                     val usageAccess = hasUsageAccess()
                     if (lastUsageAccessState == true && !usageAccess) {
                         reportBreach("Android Usage Access was revoked during the focus session")
@@ -311,12 +303,12 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
                         (foreground.isNotBlank() && isSystemPackage(foreground))
                     val status = attention.sample(screenOff, resumedActivity != null,
                         foreground, approved, enabled("app_switch_alarm", true))
-                    if (epoch != foregroundEpoch) return@execute
-                    val visible = when (status) {
+                    if (!current() || epoch != foregroundEpoch) return@execute
+                    visibleForPc = when (status) {
                         Attention.State.STANDBY -> !returnRequired
                         Attention.State.STUDY -> {
                             lastReportedExternal = ""
-                            handler.post { if (epoch == foregroundEpoch && !screenOff) {
+                            handler.post { if (current() && epoch == foregroundEpoch && !screenOff) {
                                 outside = false
                                 setReturnRequired(false)
                                 stopAlarm()
@@ -325,7 +317,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
                         }
                         Attention.State.CHECKING -> !returnRequired
                         Attention.State.UNKNOWN -> {
-                            handler.post { if (epoch == foregroundEpoch && !screenOff) {
+                            handler.post { if (current() && epoch == foregroundEpoch && !screenOff) {
                                 outside = false
                                 stopAlarm()
                             } }
@@ -333,7 +325,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
                         }
                         Attention.State.AWAY -> {
                             handler.post {
-                                if (epoch == foregroundEpoch && !screenOff && resumedActivity == null &&
+                                if (current() && epoch == foregroundEpoch && !screenOff && resumedActivity == null &&
                                     running === this@CompanionService) {
                                     outside = true
                                     setReturnRequired(true)
@@ -347,14 +339,40 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
                             false
                         }
                     }
-                    postJson("/api/native_heartbeat", JSONObject().put("visible", visible))
                 } catch (error: Exception) {
-                    Log.w(TAG, "Companion sync failed", error)
+                    Log.w(TAG, "Local app check unavailable", error)
+                } finally {
+                    checking.set(false)
+                }
+            }
+            if (!pollInFlight.compareAndSet(false, true)) return
+            val expected = sessionId
+            network.execute {
+                try {
+                    val state = getJson("/api/state")
+                    val clock = OfflineClock.sync(state, android.os.SystemClock.elapsedRealtime(),
+                        focusPrefs().getInt("offline_minutes", 60), boot)
+                    val config = state.optJSONObject("android_companion") ?: JSONObject()
+                    val ended = state.getBoolean("ended") || !config.optBoolean("enabled", true)
+                    handler.post {
+                        if (!current() || sessionId != expected) return@post
+                        if (ended) {
+                            finishPhoneSession()
+                        } else {
+                            val oldPickup = pickupEnabled()
+                            currentConfig = config
+                            if (oldPickup != pickupEnabled()) refreshMotion()
+                            focusPrefs().edit().saveClock(clock).apply()
+                        }
+                    }
+                    if (!ended && current() && sessionId == expected)
+                        postJson("/api/native_heartbeat", JSONObject().put("visible", visibleForPc))
+                } catch (_: Exception) {
+                    // Keep the last validated deadline, including across repeated failures.
                 } finally {
                     pollInFlight.set(false)
                 }
             }
-            handler.postDelayed(this, 1800L)
         }
     }
 
@@ -393,14 +411,6 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         ) == android.app.AppOpsManager.MODE_ALLOWED
     }
 
-    internal fun accepts(pkg: String): Boolean {
-        val prefs = focusPrefs()
-        if (prefs.getString("focus_mode", "") != StudyRules.LIST) return false
-        return StudyRules.accepted(pkg, prefs.getStringSet("focus_apps", emptySet()).orEmpty(),
-            pkg == packageName || pkg == "com.android.settings" ||
-                pkg == homePackage() || isSystemPackage(pkg))
-    }
-
     internal fun guardAttempt() {
         if (enabled("app_switch_alarm", true)) reportBreach("App outside the study list")
     }
@@ -410,40 +420,6 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
             val ok = runCatching { postJson("/api/park", JSONObject().put("text", note)) }.isSuccess
             handler.post { result(ok) }
         }
-    }
-
-    private fun isSystemPackage(pkg: String): Boolean {
-        if (pkg.isBlank()) return false
-
-        // Android reports the active keyboard and default dialer through system APIs.
-        // These vary by OEM and are safer to discover than to guess from package names.
-        val defaultIme = runCatching {
-            Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-                ?.let { ComponentName.unflattenFromString(it)?.packageName }
-        }.getOrNull()
-        val defaultDialer = runCatching {
-            (getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.defaultDialerPackage
-        }.getOrNull()
-
-        val systemPackages = setOf(
-            "com.android.systemui",
-            "com.android.permissioncontroller", "com.google.android.permissioncontroller",
-            "com.android.packageinstaller", "com.google.android.packageinstaller",
-            "com.android.dialer", "com.google.android.dialer", "com.android.phone",
-            "com.android.incallui", "com.android.emergency", "com.google.android.gms",
-            // Common OEM keyboard and telephony UI packages. Active defaults are also
-            // recognised dynamically above, including third-party replacement keyboards.
-            "com.samsung.android.honeyboard", "com.sec.android.inputmethod",
-            "com.samsung.android.dialer", "com.samsung.android.app.telephonyui",
-            "com.miui.inputmethod", "com.coloros.ime", "com.oplus.ime",
-            "com.vivo.ime", "com.huawei.android.inputmethod", "com.huawei.inputmethod",
-            "com.lge.ime", "com.sonyericsson.textinput.uxp", "com.asus.ime",
-            "com.google.android.inputmethod.latin", "com.android.inputmethod.latin"
-        )
-        return pkg in systemPackages ||
-            pkg.startsWith("com.android.inputmethod.") ||
-            pkg == defaultIme ||
-            pkg == defaultDialer
     }
 
     private fun pickupEnabled() = enabled("pickup_alarm", true) &&
@@ -543,6 +519,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     }
 
     private fun reportBreach(reason: String) {
+        if (!current() || !focusPrefs().clock().online(android.os.SystemClock.elapsedRealtime())) return
         network.execute {
             runCatching { postJson("/api/breach", JSONObject().put("reason", reason)) }
                 .onFailure { Log.w(TAG, "Could not report breach", it) }
@@ -556,12 +533,15 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         return builder.build().toString()
     }
 
-    private fun getJson(path: String): JSONObject? {
+    private fun getJson(path: String): JSONObject {
         val connection = URL(apiUrl(path)).openConnection() as HttpURLConnection
         connection.connectTimeout = 2500
         connection.readTimeout = 2500
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
         connection.requestMethod = "GET"
         return try {
+            check(connection.responseCode == 200)
             val raw = connection.inputStream.bufferedReader().use { it.readText() }
             JSONObject(raw)
         } finally {
@@ -603,13 +583,14 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     override fun onDestroy() {
         if (running === this) running = null
         releaseNetwork()
-        focusPrefs().endSession()
+        // Service teardown is not authorization to end the saved study session.
         stopAlarm()
         handler.removeCallbacks(pollRunnable)
         val manager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         manager.unregisterListener(this)
         if (receiverRegistered) runCatching { unregisterReceiver(receiver) }
         tts?.shutdown()
+        localChecks.shutdownNow()
         network.shutdownNow()
         super.onDestroy()
     }

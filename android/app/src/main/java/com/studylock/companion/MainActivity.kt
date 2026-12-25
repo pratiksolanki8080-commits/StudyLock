@@ -33,6 +33,29 @@ class MainActivity : Activity() {
     private lateinit var statusLine: TextView
     private var startButton: Button? = null
     private lateinit var tools: LinearLayout
+    private var clockView: TextView? = null
+    private val timerTick = object : Runnable {
+        override fun run() {
+            val label = clockView ?: return
+            if (!focusPrefs().getBoolean("monitoring_active", false) || expireOfflineSession()) return
+            val clock = focusPrefs().clock()
+            val now = android.os.SystemClock.elapsedRealtime()
+            val online = clock.online(now)
+            val sec = (clock.remaining(now) + 999) / 1000
+            val time = String.format(java.util.Locale.ROOT, "%02d:%02d:%02d",
+                sec / 3600, (sec / 60) % 60, sec % 60)
+            val title = when {
+                CompanionService.running == null -> "Local timer · monitoring service unavailable"
+                clock.contact < 0 -> "Waiting for PC · backup timer"
+                !online -> "PC offline · phone timer"
+                clock.flow -> "Flowtime · offline limit"
+                else -> "PC connected · remaining"
+            }
+            label.text = "$title\n$time"
+            label.setTextColor(if (online) sage else gold)
+            tools.postDelayed(this, 1000L)
+        }
+    }
     private var networkConsent: (() -> Unit)? = null
     private var pendingStart = false
     private var endReceiverRegistered = false
@@ -100,9 +123,23 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        val prefs = focusPrefs()
+        if (prefs.getBoolean("monitoring_active", false)) {
+            if (prefs.clock().expired(android.os.SystemClock.elapsedRealtime(), bootCounter())) {
+                finishPhoneSession()
+            } else if (CompanionService.running == null) {
+                runCatching { startForegroundService(Intent(this, CompanionService::class.java)) }
+                    .onFailure { Toast.makeText(this, "Monitoring unavailable. Check Android permissions.", Toast.LENGTH_LONG).show() }
+            }
+        }
         refreshStatus()
     }
 
+
+    override fun onStop() {
+        tools.removeCallbacks(timerTick)
+        super.onStop()
+    }
 
     private fun handlePairIntent(source: Intent?) {
         if (focusPrefs().getBoolean("monitoring_active", false)) return
@@ -242,7 +279,7 @@ class MainActivity : Activity() {
         statusLine = label("Not connected yet.", 12f, sage, true)
         statusLine.setPadding(0, dp(8), 0, dp(14))
         body.addView(statusLine)
-        body.addView(label("Monitoring ends automatically when the Windows focus session ends. Only Pin mode asks for screen pinning. On a personal phone, Android may show its own confirmation and the owner can still leave pinning or revoke permissions in system settings. Strong kiosk mode requires explicit device-owner provisioning.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
+        body.addView(label("If the PC disconnects, the phone keeps its own timer. Use the session password to end early. Only Pin mode asks for screen pinning. On a personal phone, Android may show its own confirmation and the owner can still leave pinning or revoke permissions in system settings. Strong kiosk mode requires explicit device-owner provisioning.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -356,7 +393,9 @@ class MainActivity : Activity() {
         val prefs = focusPrefs()
         if (prefs.getBoolean("monitoring_active", false)) return
         if (prefs.getString("focus_mode", "") == StudyRules.LIST && verifier == null) return
-        prefs.edit().putString(SessionPassword.KEY, verifier)
+        val backup = OfflineClock.initial(android.os.SystemClock.elapsedRealtime(),
+            prefs.getInt("offline_minutes", 60), bootCounter())
+        prefs.edit().saveClock(backup).putString(SessionPassword.KEY, verifier)
             .putString("session_id", java.util.UUID.randomUUID().toString())
             .putBoolean("monitoring_active", true)
             .putBoolean("pin_request_attempted", false)
@@ -376,6 +415,8 @@ class MainActivity : Activity() {
         ?.let { it != android.app.ActivityManager.LOCK_TASK_MODE_NONE } == true
 
     private fun showTools(active: Boolean) {
+        tools.removeCallbacks(timerTick)
+        clockView = null
         tools.removeAllViews()
         if (!active) return
         val prefs = focusPrefs()
@@ -392,6 +433,8 @@ class MainActivity : Activity() {
             net + " · " + prefs.getStringSet("focus_apps", emptySet()).orEmpty().size + " apps allowed\n"
         } else ""
         val panel = card(tools, title, access + "Distraction attempts · " + prefs.getInt("interruptions", 0))
+        clockView = label("", 20f, sage, true).also { panel.addView(it) }
+        tools.post(timerTick)
         fun add(caption: String, action: () -> Unit) {
             panel.addView(actionButton(caption, Color.rgb(39, 58, 44), action),
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })

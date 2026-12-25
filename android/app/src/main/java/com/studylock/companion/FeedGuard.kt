@@ -27,7 +27,7 @@ class FeedGuard : AccessibilityService() {
 
     private fun enabled(): Boolean = focusPrefs().let {
         it.getBoolean("monitoring_active", false) && it.getString("focus_mode", "") == StudyRules.LIST &&
-            it.getBoolean("block_feeds", false) && CompanionService.running != null
+            it.getBoolean("block_feeds", false) && !expireOfflineSession()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

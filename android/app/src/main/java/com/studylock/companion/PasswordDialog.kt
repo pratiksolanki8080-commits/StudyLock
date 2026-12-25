@@ -19,7 +19,7 @@ internal fun MainActivity.passwordDialog(existing: String?, done: (String) -> Un
         setPadding(pad, pad / 2, pad, 0)
     }
     body.addView(TextView(this).apply {
-        text = if (setup) "Use 6–128 characters. You can ask a study partner to set it. Only needed to stop early. Your PC ends the session normally."
+        text = if (setup) "Use 6–128 characters. You can ask a study partner to set it. Only needed to stop early. If the PC disconnects, the phone timer continues."
             else "Enter this session’s password to stop monitoring and restore app access. Your PC timer may pause."
     })
     fun field(label: String) = EditText(this).apply {
