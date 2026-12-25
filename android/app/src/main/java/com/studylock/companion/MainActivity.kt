@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var urlInput: EditText
     private lateinit var statusLine: TextView
     private var startButton: Button? = null
+    private lateinit var tools: LinearLayout
     private var pendingStart = false
     private var endReceiverRegistered = false
     private val sessionEndedReceiver = object : android.content.BroadcastReceiver() {
@@ -44,7 +45,7 @@ class MainActivity : Activity() {
                 statusLine.setTextColor(sage)
             }
             startButton?.isEnabled = true
-            startButton?.text = "Start phone monitoring"
+            refreshStatus()
         }
     }
     private val bg = Color.rgb(10, 16, 13)
@@ -72,6 +73,7 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (focusPrefs().getBoolean("monitoring_active", false)) return
         setIntent(intent)
         handlePairIntent(intent)
         if (::urlInput.isInitialized) urlInput.setText(intent.data?.getQueryParameter("url") ?: urlInput.text.toString())
@@ -82,6 +84,7 @@ class MainActivity : Activity() {
         refreshStatus()
         val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
         if (prefs.getBoolean("monitoring_active", false) &&
+            prefs.getString("focus_mode", "") == StudyRules.PIN &&
             !prefs.getBoolean("pin_request_attempted", false)
         ) {
             requestScreenPinning()
@@ -100,6 +103,7 @@ class MainActivity : Activity() {
     }
 
     private fun handlePairIntent(source: Intent?) {
+        if (focusPrefs().getBoolean("monitoring_active", false)) return
         val uri = source?.data ?: return
         if (uri.scheme == "studylock" && uri.host == "pair") {
             val pairedUrl = uri.getQueryParameter("url")
@@ -190,6 +194,9 @@ class MainActivity : Activity() {
         startButton = actionButton("Start phone monitoring", sage) { startMonitoring() }
         connection.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
 
+        tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(tools)
+
         val access = card(body, "Monitoring permissions & background reliability", "Usage Access detects app switching. Notifications show when monitoring is active. Battery optimisation can delay or stop background work on some phones.")
         access.addView(actionButton("Open Usage Access settings", Color.rgb(39, 58, 44)) {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -205,7 +212,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
         access.addView(label("For best reliability, find StudyLock in the battery list and select Unrestricted / Don't optimise. Android and some manufacturers can still apply limits.", 10f, muted).apply { setPadding(0, dp(6), 0, 0) })
 
-        val alarm = card(body, "What happens during a focus block", "When you pick up the phone while its screen is off, or switch to another app, StudyLock reports the breach to your PC. The PC timer can pause while Android gives an escalating reminder.")
+        val alarm = card(body, "What happens during a focus block", "Depending on your mode, screen-off motion and unapproved apps can trigger alerts. The PC timer can pause while Android gives an escalating reminder.")
         listOf(
             "Motion sensing for pickup detection while the screen is off",
             "App-switch monitoring through Android Usage Access",
@@ -216,7 +223,7 @@ class MainActivity : Activity() {
         statusLine = label("Not connected yet.", 12f, sage, true)
         statusLine.setPadding(0, dp(8), 0, dp(14))
         body.addView(statusLine)
-        body.addView(label("Monitoring ends automatically when the Windows focus session ends. StudyLock requests Android screen pinning as monitoring starts. On a personal phone, Android may show its own confirmation and the owner can still leave pinning or revoke permissions in system settings. Strong kiosk mode requires explicit device-owner provisioning.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
+        body.addView(label("Monitoring ends automatically when the Windows focus session ends. Only Pin mode asks for screen pinning. On a personal phone, Android may show its own confirmation and the owner can still leave pinning or revoke permissions in system settings. Strong kiosk mode requires explicit device-owner provisioning.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -242,10 +249,12 @@ class MainActivity : Activity() {
         if (!isBatteryOptimisationDisabled()) permissions.add("battery optimisation active")
         val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
         val monitoring = prefs.getBoolean("monitoring_active", false)
+        showTools(monitoring)
+        urlInput.isEnabled = !monitoring
         startButton?.isEnabled = !monitoring
-        startButton?.text = if (monitoring) "Monitoring active · ends with PC session" else "Start phone monitoring"
+        startButton?.text = if (monitoring) "Monitoring active" else "Choose apps & start"
         val prefix = if (monitoring) "Monitoring active" else if (permissions.isEmpty()) "Ready" else "Needs attention"
-        val pinInfo = if (isStrictLockTaskAllowed()) "Managed kiosk available" else "Android screen pinning (system-confirmed)"
+        val pinInfo = "Pinning is optional"
         val permissionText = permissions.joinToString(" · ").ifEmpty { "permissions ready" }
         statusLine.text = prefix + " · " + permissionText + " · " + pinInfo
         statusLine.setTextColor(if (permissions.isEmpty()) sage else gold)
@@ -287,18 +296,71 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 31)
             return
         }
+        chooseSession { beginSession(url) }
+    }
+
+    private fun beginSession(url: String) {
         val service = Intent(this, CompanionService::class.java).putExtra(CompanionService.EXTRA_URL, url)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
         getSharedPreferences("studylock", MODE_PRIVATE).edit()
             .putBoolean("monitoring_active", true)
             .putBoolean("pin_request_attempted", false)
             .apply()
-        startButton?.isEnabled = false
-        startButton?.text = "Monitoring active · ends with PC session"
-        statusLine.text = "Monitoring active · requesting screen pinning"
-        statusLine.setTextColor(sage)
-        requestScreenPinning()
-        Toast.makeText(this, "StudyLock monitoring started. Follow Android's screen-pinning prompt if shown.", Toast.LENGTH_LONG).show()
+        refreshStatus()
+        if (focusPrefs().getString("focus_mode", "") == StudyRules.PIN) requestScreenPinning()
+    }
+
+    private fun showTools(active: Boolean) {
+        tools.removeAllViews()
+        if (!active) return
+        val prefs = focusPrefs()
+        val mode = prefs.getString("focus_mode", "")
+        val title = when (mode) {
+            StudyRules.LIST -> if (FocusGuard.connected) "Study list · guard connected" else "Guard disconnected · check Accessibility"
+            StudyRules.PIN -> "Screen pinning requested"
+            else -> "Alerts only"
+        }
+        val panel = card(tools, title, "Distraction attempts · " + prefs.getInt("interruptions", 0))
+        fun add(caption: String, action: () -> Unit) {
+            panel.addView(actionButton(caption, Color.rgb(39, 58, 44), action),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        add("Park a thought on PC") {
+            val field = EditText(this).apply {
+                hint = "Remember this later"
+                filters = arrayOf(android.text.InputFilter.LengthFilter(500))
+            }
+            android.app.AlertDialog.Builder(this).setTitle("Send to paired PC over local Wi-Fi")
+                .setView(field).setNegativeButton("Cancel", null)
+                .setPositiveButton("Send") { _, _ ->
+                    val note = field.text.toString().trim()
+                    if (note.isNotEmpty()) CompanionService.running?.park(note) { ok ->
+                        Toast.makeText(this, if (ok) "Saved to Parking Lot" else "Delivery unconfirmed · check PC", Toast.LENGTH_LONG).show()
+                    }
+                }.show()
+        }
+        add("End phone monitoring") {
+            android.app.AlertDialog.Builder(this).setTitle("End phone monitoring?")
+                .setMessage("Your Windows session may pause. App restrictions on this phone will end.")
+                .setNegativeButton("Keep studying", null)
+                .setPositiveButton("End monitoring") { _, _ ->
+                    prefs.edit().putBoolean("monitoring_active", false).apply()
+                    stopService(Intent(this, CompanionService::class.java))
+                    runCatching { stopLockTask() }
+                    refreshStatus()
+                }.show()
+        }
+        if (mode != StudyRules.LIST) return
+        for (pkg in prefs.getStringSet("focus_apps", emptySet()).orEmpty().sorted()) {
+            val launch = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            val titleText = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)) }.getOrDefault(pkg)
+            add("Open · " + titleText) { runCatching { startActivity(launch) } }
+        }
+        for (site in prefs.getStringSet("focus_sites", emptySet()).orEmpty().sorted()) {
+            add("Read · " + site.take(65)) {
+                startActivity(Intent(this, StudyReader::class.java).putExtra("site", site))
+            }
+        }
     }
 
     override fun onDestroy() {

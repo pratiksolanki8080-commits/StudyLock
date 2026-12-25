@@ -10,7 +10,28 @@ This is the native Android accountability companion for a Windows StudyLock sess
 4. For reliable background monitoring, set battery use to **Unrestricted** / **Don't optimise**, where your manufacturer provides that setting.
 5. Start a Windows focus session with the QR phone companion enabled.
 6. Scan the Windows QR code, open the pairing page, and tap **Open Android companion**.
-7. In the APK, tap **Start phone monitoring** and follow the Android screen-pinning prompt if it appears.
+7. Tap **Choose apps & start** and review the session before tapping **Start**.
+
+### Choose a mode (1.3 preview)
+
+- **Study list** keeps your selected apps usable. Enable the optional StudyLock app guard in Android Accessibility, return, search for trusted apps and check their names. Home, Settings, the active keyboard and essential phone controls remain available. Unlisted launchable apps are sent Home when detected. Android may delay or miss events, especially in split screen, and some devices restrict sideloaded accessibility services.
+- **Pin StudyLock** asks Android to keep StudyLock on screen. Use this when the phone should stay put.
+- **Alerts only** keeps the PC reminders without pinning or redirecting apps.
+
+For a calculator or note-taking session, turn off **Report movement while screen is off** so picking up the phone to study does not trigger a movement alert. Review the saved choices each time. The Windows alarm configuration still applies.
+
+### Study Reader and shortcuts
+
+In Study list, enter up to 20 HTTPS bookmarks, one per line. Try **en.wikipedia.org/wiki/Physics**. Each entry allows its exact host, including other pages there. Add other subdomains separately. Open a **Read** shortcut in StudyLock to see text and approved links. The reader checks each redirect, skips embedded resources and accepts HTML up to 3 MB. Videos, sign-ins, PDFs and JavaScript apps need another workflow. General browsers detected by Android are excluded from the picker. This filter covers the reader only. An approved app may have its own browser, downloads or unrestricted networking.
+
+Use **Park a thought on PC** to send a short note over the paired Wi-Fi connection. **End phone monitoring** stops the phone guard even if your PC disconnects. Your PC timer may pause.
+
+### Device checks before release
+
+1. Try a calculator and an unlisted browser. Verify only the latter redirects and increments the attempt counter.
+2. Check the reader with approved and unlisted links, cross-host redirects and a screen rotation.
+3. Test dialer, keyboard, Home, Settings and the exit button. Revoke the guard and check the disconnected status.
+4. End from Windows, then repeat while offline using the phone exit. Verify a later alerts-only session does not enforce the saved list.
 
 The PC and phone should be connected to the same Wi-Fi/LAN. The PC remains the authoritative timer.
 

@@ -33,8 +33,8 @@ android {
         applicationId = "com.studylock.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0-preview"
     }
 
     signingConfigs {
@@ -63,4 +63,9 @@ android {
             assets.srcDir("../../assets")
         }
     }
+}
+
+dependencies {
+    implementation("org.jsoup:jsoup:1.18.3")
+    testImplementation("junit:junit:4.13.2")
 }

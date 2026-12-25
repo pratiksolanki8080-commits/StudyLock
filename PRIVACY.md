@@ -14,6 +14,8 @@ Phone pairing is optional. The PC can open a local HTTP server and add a Windows
 
 The Android companion uses Usage Access to detect app changes and motion sensors for pickup-like movement. Monitoring can report alerts and heartbeat status to the PC. The companion can receive timer state, session information, reminders and parked thoughts. Voice alerts may be audible to people nearby. Stop monitoring and revoke Usage Access in Android settings when you no longer need it.
 
+Study list stores selected package names, reading addresses, mode and a session attempt count in app preferences. The optional Accessibility service checks window package names to return unapproved launchable apps Home during monitoring. It does not request screen content access. You can disable it in Accessibility settings. Usage Access alerts can include the foreground package name on the paired PC. The reader sends HTTPS requests to approved hosts. Avoid saving addresses containing private tokens. Parking Lot notes travel over the same local HTTP connection to the PC.
+
 ## What leaves your device
 
 Saving a card in Statistics creates a PNG at the location you choose. The image shows dates, daily minutes, streak, completed blocks, task counts and phone alert counts. It omits names, task text, websites and notes. A cloud-synced destination may upload the file automatically. You control whether to share it.

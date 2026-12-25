@@ -90,7 +90,7 @@ After installation, launch it from the desktop shortcut or Start menu. You do no
 5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
 6. Scan the QR code with the phone camera and open the browser page.
 7. Tap **Open Android companion**.
-8. In the APK, tap **Start phone monitoring**. StudyLock then requests Android screen pinning automatically; follow the Android system prompt if it appears.
+8. In the 1.3 preview tap **Choose apps & start**. Pick **Study list**, **Pin StudyLock** or **Alerts only**. See the [phone setup guide](android/README.md) for approved apps and reading sites. Older builds may request pinning automatically.
 
 ### Android accountability alerts
 
@@ -104,7 +104,7 @@ When enabled in the desktop app, the Android companion can:
 
 The default voice reminders are neutral: **“Return to StudyLock.”** and **“Your focus session is still running. Return to StudyLock.”** You can customise both lines, the alert interval, voice and vibration in the desktop app. Sound loudness is still bounded by the phone's TTS/audio settings and vibration hardware; the app does not silently override the phone's system volume.
 
-**Important Android limitation:** the APK automatically requests screen pinning when monitoring starts, but Android may show its own confirmation and a normal pinned app can still be unpinned by the device owner. The app cannot silently prevent Usage Access from being revoked, force-stop, uninstall or entry to system Settings. Fully enforced Lock Task mode requires the phone to be deliberately provisioned as a device-owner/dedicated device; this ordinary consumer APK does not claim that authority. For more reliable background monitoring, open Android's battery-optimisation settings and set StudyLock to **Unrestricted** / **Don't optimise** where the manufacturer provides that option. Android and OEM power management can still impose limits.
+**Important Android limitation:** the preview requests pinning only in Pin mode. Study list uses optional Accessibility to return unlisted apps Home and limits websites inside Study Reader. Android may show its own confirmation and a normal pinned app can still be unpinned by the device owner. The app cannot silently prevent Usage Access from being revoked, force-stop, uninstall or entry to system Settings. Fully enforced Lock Task mode requires the phone to be deliberately provisioned as a device-owner/dedicated device; this ordinary consumer APK does not claim that authority. For more reliable background monitoring, open Android's battery-optimisation settings and set StudyLock to **Unrestricted** / **Don't optimise** where the manufacturer provides that option. Android and OEM power management can still impose limits.
 
 ## Phone pairing: browser mode
 

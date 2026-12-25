@@ -1,0 +1,3 @@
+<resources>
+    <string name="guard_disclosure">During a study list session, StudyLock checks app package names and returns Home for unapproved apps. It does not read screen contents. You can turn this off in Settings.</string>
+</resources>
