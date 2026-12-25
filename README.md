@@ -23,9 +23,11 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 **[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
 
-**[Android APK · 1.3 preview 4 · 279 KB](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview4/StudyLock-Android.apk?download=1)** — Keep essential apps available, allow Gemini or pin one screen. Optional filters for Reels, Shorts and adult domains. [Filter setup](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview4/android/README.md#block-reels-and-shorts) · [Checksum](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview4/SHA256SUMS.txt)
+**1.3 preview 5 · Windows and Android fixes**
 
-This Android preview is debug-signed. If Android rejects the update, finish your session and note your settings before uninstalling the old version. Uninstalling clears app data.
+[Windows installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLockSetup.exe?download=1) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock.exe?download=1) · [Portable ZIP with recovery](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock-Portable-Windows.zip?download=1) · [Android APK · 283 KB](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock-Android.apk?download=1) · [Checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/SHA256SUMS.txt)
+
+Choose one Windows preview for Gemini and ChatGPT uploads. Install the Android preview for quieter reminders. Use both for the updated pairing behavior. Preview Windows builds are unsigned. Android is debug-signed. Finish your session and note your settings before removing an older APK if Android rejects the update. Uninstalling clears app data.
 
 **Choose one Windows download.** The Android app is optional. [View the latest release](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest) or [download SHA-256 checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/SHA256SUMS.txt).
 
@@ -64,6 +66,12 @@ In StudyLock, open **Websites & apps → Allowed applications** and type the nam
 
 If the app opens but cannot connect, check **Allowed websites** separately. For ChatGPT, start with `chatgpt.com`, `openai.com`, `oaistatic.com` and `oaiusercontent.com`, one per line. StudyLock matches subdomains automatically. Sign-in and other features may need more entries from [OpenAI's network guide](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps).
 
+### Study with Gemini or ChatGPT on Windows
+
+Add `gemini.google.com` and/or `chatgpt.com` under **Websites & apps → Allowed websites**. Add your browser EXE under **Allowed applications**. Restart the browser after starting a fresh session to open new proxy connections. The preview includes supporting API, upload and image hosts, some shared with other services. Explicit blocked domains and keywords still take priority. The text-only Android Study Reader cannot run interactive chat sites.
+
+With Windows apps allowed, the focus window minimizes once when the APK connects. Use **Alt+Tab** to switch apps or **Use study apps** to minimize again. Android pinning affects the phone only. To use other apps on Android choose **Study list**. Movement alerts are opt-in each session. Stopping the APK or losing Wi-Fi can pause the PC timer even if the pairing tab is open. StudyLock cannot distinguish uninstall from connection loss.
+
 ## StudyLock Wrapped
 
 <img src="assets/screenshots/wrapped-sample.png" width="340" alt="Example weekly focus report with daily minutes, streak, tasks and alerts" />
@@ -94,7 +102,7 @@ After installation, launch it from the desktop shortcut or Start menu. You do no
 7. Tap **Open Android companion**.
 8. In the preview, tap **Choose apps or pin screen**. Use **Study list** for allowed apps or **Pin StudyLock instead** for one screen. Set a password for early exit. The stable APK requests pinning when you start monitoring.
 
-**Preview permissions.** Choosing Gemini also enables the Google app, including Search. The optional Shorts and Reels service needs Accessibility screen access to detect player controls in YouTube and Instagram. Detection runs locally and varies by app version. [Preview privacy guide](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview4/PRIVACY.md)
+**Preview permissions.** Choosing Gemini also enables the Google app, including Search. The optional Shorts and Reels service needs Accessibility screen access to detect player controls in YouTube and Instagram. Detection runs locally and varies by app version. [Preview privacy guide](https://github.com/pratiksolanki8080-commits/StudyLock/blob/studylock-1.3-preview5/PRIVACY.md)
 
 ### Android accountability alerts
 
