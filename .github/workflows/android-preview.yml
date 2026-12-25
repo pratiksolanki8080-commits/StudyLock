@@ -1,4 +1,4 @@
-name: Verified Android preview
+name: Verified StudyLock preview
 on:
   push:
     branches: [review/phone-study-list]
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preview:
-    if: github.event.before == 'e21d5a81c3495a0f2e49b61dc2626c3f20170c67' && github.event.head_commit.message == 'Publish checked Android preview 4'
+    if: github.event.before == '266c78e0e8222048c38de07f643227ae7c4872b9' && github.event.head_commit.message == 'Publish verified StudyLock preview 5'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -15,16 +15,30 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 51729062869
+          run-id: 51762570663
           name: StudyLock-Android-APK
-      - name: Verify tested binary and create a separate pre-release
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51762932935
+          name: StudyLock-Windows
+          path: windows
+      - name: Verify both builds and publish a separate preview
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          printf '%s  StudyLock-Android.apk\n' '5dbdc3c63f3f852131f54487591a4ef4a27f7b322df889b5e24b5b6072886bf1' > SHA256SUMS.txt
+          cp windows/dist/StudyLock.exe windows/dist/StudyLock-Portable-Windows.zip windows/installer/Output/StudyLockSetup.exe release/
+          cd release
+          cat > SHA256SUMS.txt <<'SUMS'
+          02447947e64b498516a10739c69e5f0c5a45110e6a54473514b7bfc9ed1ba4e5  StudyLock-Android.apk
+          32905f166c89748dbecd9c2b6248a844b5af02908b4667186ba5bc893ba88e9c  StudyLock.exe
+          47f30f628a3da6c694ce52126bef9b02aba97eb8d1db525386832b8c963d6d5a  StudyLockSetup.exe
+          356d3288e8d84d986e135c0ab05e6c865f101182aa4301e9b4f2e61922c7b795  StudyLock-Portable-Windows.zip
+          SUMS
           sha256sum --check SHA256SUMS.txt
-          gh release create android-1.3-preview4 StudyLock-Android.apk SHA256SUMS.txt \
+          gh release create studylock-1.3-preview5 StudyLock-Android.apk StudyLock.exe StudyLockSetup.exe StudyLock-Portable-Windows.zip SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title 'StudyLock Android 1.3 preview 4' \
-            --notes 'Android 8+ preview. Built from 728522170f407fbc98bc4e873c96f3cad952a425. Try the new app picker, fixed essentials, Gemini support and password-protected Pin mode. The optional Shorts and Reels service uses Accessibility screen access to detect player IDs locally. Detection depends on app version. Choosing Gemini allows Google Search too. The Reader adult filter is on the home screen. This is a debug-signed build. Finish your session and note your settings before removing an older preview if Android rejects the update. Windows downloads remain on the stable release.'
+            --title 'StudyLock 1.3 preview 5 · Windows and Android' \
+            --notes 'Upgrade Windows for Gemini and ChatGPT supporting hosts, including uploads and avatars. The proxy now finishes forwarding buffered data when a server closes its connection. With allowed Windows apps, the focus window minimizes after the Android companion connects. Upgrade Android for quieter reminders and optional motion alerts. Android controls uninstall. Loss of the APK heartbeat can pause the PC timer, even with the QR tab open. These are test builds (unsigned Windows and debug-signed Android). Finish your session and save preferences before removing an older APK if the signature differs. Windows build 266c78e, Android build 7617d62.'
