@@ -8,7 +8,7 @@ internal enum class PairCheck { READY, EXPIRED, UNREACHABLE, INVALID }
 
 // Called on a worker before starting a new session. Never send a heartbeat or
 // follow redirects with the pairing token. A running offline session is independent.
-internal fun checkPairing(endpoint: String): PairCheck = try {
+internal fun checkPairing(endpoint: String, onReady: (OfflineClock) -> Unit = {}): PairCheck = try {
     val connection = URL(endpoint).openConnection() as HttpURLConnection
     try {
         connection.connectTimeout = 2500
@@ -23,8 +23,14 @@ internal fun checkPairing(endpoint: String): PairCheck = try {
                 when {
                     !state.getBoolean("ok") -> PairCheck.INVALID
                     state.getBoolean("ended") -> PairCheck.EXPIRED
-                    OfflineClock.sync(state, 0, 1, 0).deadline <= 0 -> PairCheck.EXPIRED
-                    else -> PairCheck.READY
+                    else -> {
+                        val suggestion = OfflineClock.sync(state, 0, 1, 0)
+                        if (suggestion.deadline <= 0) PairCheck.EXPIRED
+                        else {
+                            onReady(suggestion)
+                            PairCheck.READY
+                        }
+                    }
                 }
             }
             else -> PairCheck.INVALID

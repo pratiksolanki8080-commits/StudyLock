@@ -83,7 +83,7 @@ private fun MainActivity.pickApps(chosen: Set<String>, save: (Set<String>) -> Un
         .setNegativeButton("Cancel", null).setPositiveButton("Done") { _, _ -> save(selected.toSet()) }.show()
 }
 
-internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
+internal fun MainActivity.chooseSession(suggestion: OfflineClock?, start: (String?) -> Unit) {
     val prefs = focusPrefs()
     if (prefs.getBoolean("monitoring_active", false)) return
     val pad = (18 * resources.displayMetrics.density).toInt()
@@ -149,16 +149,21 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
         }
     }
     var minutes = prefs.getInt("offline_minutes", 60)
-    val backup = button("Offline backup  ·  $minutes min")
-    backup.setOnClickListener {
-        val durations = listOf(15, 30, 45, 60, 90, 120, 180, 240)
-        AlertDialog.Builder(this).setTitle("Flowtime or no first sync")
-            .setItems(durations.map { "$it minutes" }.toTypedArray()) { _, index ->
-                minutes = durations[index]
-                backup.text = "Offline backup  ·  $minutes min"
-            }.setNegativeButton("Cancel", null).show()
+    if (suggestion != null && !suggestion.flow) {
+        val seconds = (suggestion.deadline + 999) / 1000
+        section("Phone timer · ${seconds / 60} min ${seconds % 60} sec")
+    } else {
+        val backup = button("Phone timer  ·  $minutes min")
+        backup.setOnClickListener {
+            val durations = listOf(5, 10, 15, 25, 30, 45, 60, 90, 120, 180, 240)
+            AlertDialog.Builder(this).setTitle("Choose phone duration")
+                .setItems(durations.map { "$it minutes" }.toTypedArray()) { _, index ->
+                    minutes = durations[index]
+                    backup.text = "Phone timer  ·  $minutes min"
+                }.setNegativeButton("Cancel", null).show()
+        }
     }
-    note("If the PC goes offline, your phone finishes the remaining countdown. Flowtime uses this backup limit from the last sync.")
+    note("This timer starts on your phone. Closing or ending Windows study cannot unlock it. Use your password to finish Study list or Pin early.")
     val motion = option("Alert on screen-off movement", false)
     val pin = button("▣   Pin StudyLock instead")
     note("Pin keeps one screen open. Choose Study list below to use multiple apps.")

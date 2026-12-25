@@ -19,10 +19,12 @@ on:
   push:
     paths:
       - "android/**"
+      - "tools/smoke_android_pairing.py"
       - ".github/workflows/android-companion.yml"
   pull_request:
     paths:
       - "android/**"
+      - "tools/smoke_android_pairing.py"
       - ".github/workflows/android-companion.yml"
 
 permissions:
@@ -150,3 +152,11 @@ jobs:
           path: android/dist/StudyLock-Android.apk
           if-no-files-found: error
           retention-days: 30
+
+  review-pairing:
+    if: github.ref == 'refs/heads/review/phone-study-list' && github.event_name == 'push'
+    needs: build-android
+    uses: ./.github/workflows/android-pairing-smoke.yml
+    permissions:
+      actions: read
+      contents: read

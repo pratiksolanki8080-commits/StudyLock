@@ -52,7 +52,6 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
 
         @Volatile internal var running: CompanionService? = null
             private set
-        const val EXTRA_URL = "studylock.session_url"
         const val ACTION_SESSION_ENDED = "com.studylock.companion.SESSION_ENDED"
         private const val CHANNEL_ID = "studylock_focus_monitor"
         private const val NOTIFICATION_ID = 4812
@@ -211,18 +210,9 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
             stopSelf()
             return START_NOT_STICKY
         }
-        val incoming = intent?.getStringExtra(EXTRA_URL).orEmpty()
-        if (incoming.isNotBlank()) {
-            sessionUrl = incoming
-            getSharedPreferences("studylock", MODE_PRIVATE).edit().putString("session_url", sessionUrl).apply()
-        }
-        if (sessionUrl.isBlank()) {
-            sessionUrl = getSharedPreferences("studylock", MODE_PRIVATE).getString("session_url", "").orEmpty()
-        }
-        if (!validSessionUrl(sessionUrl)) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        // The local session is authoritative, even on a sticky service restart.
+        sessionUrl = focusPrefs().getString("session_url", null).orEmpty()
+            .takeIf { it.isNotBlank() && validSessionUrl(it) }.orEmpty()
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -345,25 +335,30 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
                     checking.set(false)
                 }
             }
-            if (!pollInFlight.compareAndSet(false, true)) return
+            if (sessionUrl.isEmpty() || !pollInFlight.compareAndSet(false, true)) return
             val expected = sessionId
             network.execute {
                 try {
                     val state = getJson("/api/state")
-                    val clock = OfflineClock.sync(state, android.os.SystemClock.elapsedRealtime(),
-                        focusPrefs().getInt("offline_minutes", 60), boot)
+                    require(state.getBoolean("ok"))
+                    val contact = android.os.SystemClock.elapsedRealtime()
                     val config = state.optJSONObject("android_companion") ?: JSONObject()
                     val ended = state.getBoolean("ended") || !config.optBoolean("enabled", true)
                     handler.post {
                         if (!current() || sessionId != expected) return@post
+                        if (expireOfflineSession()) return@post
+                        val prefs = focusPrefs()
+                        val edit = prefs.edit().saveClock(prefs.clock().withContact(contact, ended))
                         if (ended) {
-                            finishPhoneSession()
+                            // Stop talking to a closed PC session. Keep local rules and exit password.
+                            sessionUrl = ""
+                            edit.remove("session_url")
                         } else {
                             val oldPickup = pickupEnabled()
                             currentConfig = config
                             if (oldPickup != pickupEnabled()) refreshMotion()
-                            focusPrefs().edit().saveClock(clock).apply()
                         }
+                        edit.apply()
                     }
                     if (!ended && current() && sessionId == expected)
                         postJson("/api/native_heartbeat", JSONObject().put("visible", visibleForPc))
@@ -416,6 +411,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     }
 
     internal fun park(note: String, result: (Boolean) -> Unit) {
+        if (sessionUrl.isBlank()) { result(false); return }
         network.execute {
             val ok = runCatching { postJson("/api/park", JSONObject().put("text", note)) }.isSuccess
             handler.post { result(ok) }

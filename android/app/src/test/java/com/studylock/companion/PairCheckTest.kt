@@ -34,7 +34,9 @@ class PairCheckTest {
             assertEquals(PairCheck.EXPIRED, checkPairing(endpoint + "end"))
             assertEquals(PairCheck.INVALID, checkPairing(endpoint + "redirect"))
             assertEquals(PairCheck.INVALID, checkPairing(endpoint + "bad"))
-            assertEquals(PairCheck.READY, checkPairing(endpoint + "fresh"))
+            var suggestion: OfflineClock? = null
+            assertEquals(PairCheck.READY, checkPairing(endpoint + "fresh") { suggestion = it })
+            assertEquals(10000L, suggestion?.deadline)
         } finally {
             server.close()
             worker.join(3000)

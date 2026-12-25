@@ -46,10 +46,9 @@ class MainActivity : Activity() {
                 sec / 3600, (sec / 60) % 60, sec % 60)
             val title = when {
                 CompanionService.running == null -> "Local timer · monitoring service unavailable"
-                clock.contact < 0 -> "Waiting for PC · backup timer"
+                clock.contact < 0 -> "Independent phone timer"
                 !online -> "PC offline · phone timer"
-                clock.flow -> "Flowtime · offline limit"
-                else -> "PC connected · remaining"
+                else -> "PC connected · phone timer"
             }
             label.text = "$title\n$time"
             label.setTextColor(if (online) sage else gold)
@@ -58,6 +57,7 @@ class MainActivity : Activity() {
     }
     private var networkConsent: (() -> Unit)? = null
     private var pendingStart = false
+    private var pendingPhoneOnly = false
     private var checking = false
     private var endReceiverRegistered = false
     private val sessionEndedReceiver = object : android.content.BroadcastReceiver() {
@@ -236,6 +236,10 @@ class MainActivity : Activity() {
         startButton = actionButton("Start phone monitoring", sage) { startMonitoring() }
         connection.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
 
+        connection.addView(actionButton("Start without PC", Color.rgb(39, 58, 44)) {
+            startMonitoring(phoneOnly = true)
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+
         val filters = card(body, "Adult site filter", "In Study Reader, Cloudflare Families checks domain names. Unknown sites stay closed.")
         familySwitch = android.widget.Switch(this).apply {
             text = "Block in Study Reader"
@@ -340,14 +344,15 @@ class MainActivity : Activity() {
             }
     }
 
-    private fun startMonitoring() {
+    private fun startMonitoring(phoneOnly: Boolean = false) {
+        if (checking || focusPrefs().getBoolean("monitoring_active", false)) return
         val url = urlInput.text.toString().trim()
         val uri = runCatching { Uri.parse(url) }.getOrNull()
-        if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() || uri.getQueryParameter("t").isNullOrBlank()) {
+        if (!phoneOnly && (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() || uri.getQueryParameter("t").isNullOrBlank())) {
             Toast.makeText(this, "Scan the desktop QR code first, or paste its full local URL.", Toast.LENGTH_LONG).show()
             return
         }
-        getSharedPreferences("studylock", MODE_PRIVATE).edit().putString("session_url", url).apply()
+        if (!phoneOnly) focusPrefs().edit().putString("session_url", url).apply()
         if (!hasUsageAccess()) {
             Toast.makeText(this, "Grant Usage Access, then return and tap Start again.", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -355,17 +360,23 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             pendingStart = true
+            pendingPhoneOnly = phoneOnly
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 31)
             return
         }
-        if (checking || focusPrefs().getBoolean("monitoring_active", false)) return
+        if (phoneOnly) {
+            chooseSession(null) { verifier -> beginSession("", verifier, null) }
+            return
+        }
+        if (uri == null) return
         checking = true
         startButton?.isEnabled = false
         startButton?.text = "Checking PC connection…"
         val endpoint = uri.buildUpon().encodedPath("/api/state").clearQuery()
             .appendQueryParameter("t", uri.getQueryParameter("t")).fragment(null).build().toString()
         kotlin.concurrent.thread(name = "PairCheck") {
-            val result = checkPairing(endpoint)
+            var suggestion: OfflineClock? = null
+            val result = checkPairing(endpoint) { suggestion = it }
             runOnUiThread {
                 checking = false
                 if (isDestroyed || isFinishing) return@runOnUiThread
@@ -373,14 +384,14 @@ class MainActivity : Activity() {
                 fun current() = !focusPrefs().getBoolean("monitoring_active", false) &&
                     urlInput.text.toString().trim() == url
                 fun proceed() {
-                    if (current()) chooseSession { verifier -> if (current()) beginSession(url, verifier) }
+                    if (current()) chooseSession(suggestion) { verifier -> if (current()) beginSession(url, verifier, suggestion) }
                 }
                 if (!hasWindowFocus() || !current()) return@runOnUiThread
                 when (result) {
                     PairCheck.READY -> proceed()
                     PairCheck.UNREACHABLE -> android.app.AlertDialog.Builder(this)
                         .setTitle("PC unreachable")
-                        .setMessage("Check Wi-Fi and refresh the PC QR code. If you continue offline, the phone uses your backup timer until it connects.")
+                        .setMessage("Check Wi-Fi and refresh the PC QR code. If you continue offline, the phone keeps your chosen timer even if Windows reconnects.")
                         .setNegativeButton("Go back", null)
                         .setPositiveButton("Choose offline session") { _, _ -> proceed() }.show()
                     else -> {
@@ -435,14 +446,15 @@ class MainActivity : Activity() {
         else Toast.makeText(this, "Network pause requires your permission.", Toast.LENGTH_SHORT).show()
     }
 
-    private fun beginSession(url: String, verifier: String?) {
-        val service = Intent(this, CompanionService::class.java).putExtra(CompanionService.EXTRA_URL, url)
+    private fun beginSession(url: String, verifier: String?, suggestion: OfflineClock?) {
+        val service = Intent(this, CompanionService::class.java)
         val prefs = focusPrefs()
         if (prefs.getBoolean("monitoring_active", false)) return
         if (prefs.getString("focus_mode", "") == StudyRules.LIST && verifier == null) return
-        val backup = OfflineClock.initial(android.os.SystemClock.elapsedRealtime(),
-            prefs.getInt("offline_minutes", 60), bootCounter())
+        val backup = OfflineClock.start(android.os.SystemClock.elapsedRealtime(),
+            prefs.getInt("offline_minutes", 60), bootCounter(), suggestion)
         prefs.edit().saveClock(backup).putString(SessionPassword.KEY, verifier)
+            .putString("session_url", url.ifBlank { null })
             .putString("session_id", java.util.UUID.randomUUID().toString())
             .putBoolean("monitoring_active", true)
             .putBoolean("pin_request_attempted", false)
@@ -523,7 +535,7 @@ class MainActivity : Activity() {
                 label(if (FeedGuard.connected) "✓  Reels and Shorts filter on" else "Short video filter disconnected", 14f, gold))
             if (prefs.getBoolean("family_filter", false)) panel.addView(label("✓  Adult filter on in Reader", 14f, sage))
         }
-        add("Park a thought on PC") {
+        if (!prefs.getString("session_url", null).isNullOrBlank()) add("Park a thought on PC") {
             val field = EditText(this).apply {
                 hint = "Remember this later"
                 filters = arrayOf(android.text.InputFilter.LengthFilter(500))
@@ -581,7 +593,7 @@ class MainActivity : Activity() {
             refreshStatus()
             if (pendingStart && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 pendingStart = false
-                startMonitoring()
+                startMonitoring(pendingPhoneOnly)
             } else {
                 pendingStart = false
                 Toast.makeText(this, "Allow notifications to see the active monitoring status.", Toast.LENGTH_LONG).show()

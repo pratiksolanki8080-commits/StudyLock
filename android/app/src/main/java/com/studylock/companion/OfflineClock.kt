@@ -6,17 +6,30 @@ import android.os.SystemClock
 import android.provider.Settings
 import org.json.JSONObject
 
-/** The PC supplies a duration. Only Android monotonic time advances it between replies. */
+/** PC snapshots suggest a duration. A started phone timer owns its deadline. */
 internal data class OfflineClock(
-    val deadline: Long, val contact: Long, val flow: Boolean, val boot: Int
+    val deadline: Long, val contact: Long, val flow: Boolean, val boot: Int, val independent: Boolean = false
 ) {
     fun online(now: Long) = contact >= 0 && now - contact in 0L..8000L
     fun remaining(now: Long) = (deadline - now).coerceAtLeast(0L)
     fun expired(now: Long, currentBoot: Int) =
         (boot >= 0 && currentBoot >= 0 && currentBoot != boot) ||
-            (!online(now) && remaining(now) == 0L)
+            ((independent || !online(now)) && remaining(now) == 0L)
+
+    fun withContact(now: Long, ended: Boolean) =
+        copy(contact = if (ended) -1L else now)
 
     companion object {
+        fun start(now: Long, minutes: Int, boot: Int, suggestion: OfflineClock?): OfflineClock {
+            // PairCheck parses server durations with origin 0. Setup time is
+            // excluded so a PC waiting for the first heartbeat cannot cut the lock short.
+            val local = initial(now, minutes, boot)
+            val span = suggestion?.takeUnless { it.flow }?.deadline
+            require(span == null || span in 1L..86400000L)
+            return local.copy(deadline = span?.let { now + it } ?: local.deadline,
+                independent = true, flow = suggestion?.flow == true)
+        }
+
         fun initial(now: Long, minutes: Int, boot: Int) =
             OfflineClock(now + minutes.coerceIn(1, 240) * 60000L, -1, false, boot)
 
@@ -45,7 +58,8 @@ internal fun Context.bootCounter() = cachedBoot ?: runCatching {
     Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
 }.getOrDefault(-1).also { cachedBoot = it }
 internal fun SharedPreferences.clock() = OfflineClock(
-    getLong("deadline_ms", 0), getLong("contact_ms", -1), getBoolean("flow_clock", false), getInt("clock_boot", -1)
+    getLong("deadline_ms", 0), getLong("contact_ms", -1), getBoolean("flow_clock", false), getInt("clock_boot", -1),
+    independent = true
 )
 internal fun SharedPreferences.Editor.saveClock(clock: OfflineClock) =
     putLong("deadline_ms", clock.deadline).putLong("contact_ms", clock.contact)
