@@ -45,8 +45,14 @@ class StudyReader : Activity() {
         if (uri == null || !active() || !permits(uri)) finish() else open(uri)
     }
 
+    override fun onPause() {
+        CompanionService.onStudyPause(this)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        CompanionService.onStudyResume(this)
         if (!active()) finish()
     }
 

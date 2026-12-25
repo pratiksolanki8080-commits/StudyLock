@@ -133,6 +133,7 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
     ).map { it.activityInfo.packageName }.toSet()
     var apps = ((prefs.getStringSet("focus_apps", emptySet()).orEmpty() -
         (browserPackages() - PhonePolicy.GEMINI)) + required).intersect(installed)
+    val motion = option("Alert on screen-off movement", false)
     val pin = button("▣   Pin StudyLock instead")
     note("Pin keeps one screen open. Choose Study list below to use multiple apps.")
     section("01   Your study apps")
@@ -188,7 +189,6 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
         if (!on) strict.isChecked = false
     }
     note("Local VPN. Essentials stay online. The extra pause stops Gemini and other selected apps from connecting.")
-    val motion = option("Alert on screen-off movement", prefs.getBoolean("motion_enabled", false))
     val dialog = AlertDialog.Builder(this).setTitle("Study list")
         .setView(ScrollView(this).apply { addView(body) })
         .setNeutralButton("Alerts only", null)

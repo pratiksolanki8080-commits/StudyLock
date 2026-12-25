@@ -43,7 +43,17 @@ import kotlin.math.sqrt
 
 class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitListener {
     companion object {
-        internal var running: CompanionService? = null
+        // Process-local only. A previous app process cannot leave a stale visible flag.
+        @Volatile private var resumedActivity: android.app.Activity? = null
+        internal fun onStudyResume(activity: android.app.Activity) {
+            resumedActivity = activity
+            running?.studyReturned()
+        }
+        internal fun onStudyPause(activity: android.app.Activity) {
+            if (resumedActivity === activity) resumedActivity = null
+        }
+
+        @Volatile internal var running: CompanionService? = null
             private set
         const val EXTRA_URL = "studylock.session_url"
         const val ACTION_SESSION_ENDED = "com.studylock.companion.SESSION_ENDED"
@@ -105,7 +115,20 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     private var lastMotionAt = 0L
     @Volatile private var screenOff = false
     @Volatile private var returnRequired = false
-    private var lastForeground = ""
+    private val attention = Attention()
+    @Volatile private var lastForeground = ""
+    @Volatile private var outside = false
+    @Volatile private var foregroundEpoch = 0L
+
+    internal fun studyReturned() {
+        foregroundEpoch++
+        lastForeground = ""
+        outside = false
+        attention.reset()
+        setReturnRequired(false)
+        stopAlarm()
+    }
+
     private var lastReportedExternal = ""
     @Volatile private var lastUsageAccessState: Boolean? = null
     private var alarmActive = false
@@ -121,16 +144,15 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> { screenOff = true; refreshMotion() }
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOff = true
+                    refreshMotion()
+                }
                 Intent.ACTION_SCREEN_ON -> {
-                    val recentPickup = System.currentTimeMillis() - lastMotionAt < 2600L
                     screenOff = false
                     refreshMotion()
-                    if (recentPickup && pickupEnabled()) {
-                        setReturnRequired(true)
-                        triggerAlarm()
-                        reportBreach("Phone picked up")
-                    }
+                    // The sensor already reported the pickup. Let the foreground settle.
+                    studyReturned()
                 }
             }
         }
@@ -280,48 +302,51 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
 
                     val usageAccess = hasUsageAccess()
                     if (lastUsageAccessState == true && !usageAccess) {
-                        // Permissions remain under Android's control, but loss of app-switch
-                        // visibility during a live block must be reported to the PC immediately.
-                        setReturnRequired(true)
                         reportBreach("Android Usage Access was revoked during the focus session")
-                        handler.post { triggerAlarm() }
                     }
                     lastUsageAccessState = usageAccess
+                    val epoch = foregroundEpoch
                     val foreground = if (usageAccess) currentForegroundPackage() else ""
-                    val appVisible = if (usageAccess) {
-                        foreground == packageName || accepts(foreground)
-                    } else {
-                        getSharedPreferences("studylock", MODE_PRIVATE).getBoolean("app_visible", false)
-                    }
-
-                    if (appVisible || foreground == packageName) {
-                        // Prefer the Activity lifecycle signal: Usage Access may be absent
-                        // or revoked while lastForeground still contains a stale app package.
-                        setReturnRequired(false)
-                        lastReportedExternal = ""
-                        handler.post { stopAlarm() }
-                    } else if (foreground.isNotBlank() && foreground != packageName && !isSystemPackage(foreground)) {
-                        if (enabled("app_switch_alarm", true)) {
-                            setReturnRequired(true)
+                    val approved = foreground == packageName || accepts(foreground) ||
+                        (foreground.isNotBlank() && isSystemPackage(foreground))
+                    val status = attention.sample(screenOff, resumedActivity != null,
+                        foreground, approved, enabled("app_switch_alarm", true))
+                    if (epoch != foregroundEpoch) return@execute
+                    val visible = when (status) {
+                        Attention.State.STANDBY -> !returnRequired
+                        Attention.State.STUDY -> {
+                            lastReportedExternal = ""
+                            handler.post { if (epoch == foregroundEpoch && !screenOff) {
+                                outside = false
+                                setReturnRequired(false)
+                                stopAlarm()
+                            } }
+                            true
+                        }
+                        Attention.State.CHECKING -> !returnRequired
+                        Attention.State.UNKNOWN -> {
+                            handler.post { if (epoch == foregroundEpoch && !screenOff) {
+                                outside = false
+                                stopAlarm()
+                            } }
+                            false
+                        }
+                        Attention.State.AWAY -> {
+                            handler.post {
+                                if (epoch == foregroundEpoch && !screenOff && resumedActivity == null &&
+                                    running === this@CompanionService) {
+                                    outside = true
+                                    setReturnRequired(true)
+                                    triggerAlarm()
+                                }
+                            }
                             if (foreground != lastReportedExternal) {
                                 lastReportedExternal = foreground
                                 reportBreach("Another app opened: $foreground")
-                                handler.post { triggerAlarm() }
                             }
+                            false
                         }
                     }
-
-                    // The screen may be off during normal focus standby. Keep that state
-                    // connected unless the user first picked up the phone or left the app.
-                    if (!appVisible && !screenOff && enabled("app_switch_alarm", true)) {
-                        setReturnRequired(true)
-                    }
-                    val appSwitchEnabled = enabled("app_switch_alarm", true)
-                    val visible = appVisible || (screenOff && !returnRequired) || (!appSwitchEnabled && !returnRequired)
-                    if (!visible && !screenOff && appSwitchEnabled) {
-                        handler.post { triggerAlarm() }
-                    }
-
                     postJson("/api/native_heartbeat", JSONObject().put("visible", visible))
                 } catch (error: Exception) {
                     Log.w(TAG, "Companion sync failed", error)
@@ -338,14 +363,20 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         val end = System.currentTimeMillis()
         val events = runCatching { usage.queryEvents(end - 5000L, end) }.getOrNull() ?: return lastForeground
         var found = lastForeground
+        var resumedClass: String? = null
         val event = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val resumed = event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND ||
                 (Build.VERSION.SDK_INT >= 29 && event.eventType == UsageEvents.Event.ACTIVITY_RESUMED)
             val paused = Build.VERSION.SDK_INT >= 29 && event.eventType == UsageEvents.Event.ACTIVITY_PAUSED
-            if (resumed) found = event.packageName ?: found
-            if (paused && event.packageName == found) found = ""
+            if (resumed) {
+                found = event.packageName ?: found
+                resumedClass = event.className
+            }
+            // An old Activity can pause after its replacement in the same package resumed.
+            if (paused && event.packageName == found &&
+                (resumedClass == null || event.className == resumedClass)) found = ""
         }
         // Persist the empty state too: otherwise a stale app name can remain marked
         // foreground after its Activity_PAUSED event has already been consumed.
@@ -416,8 +447,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     }
 
     private fun pickupEnabled() = enabled("pickup_alarm", true) &&
-        (focusPrefs().getString("focus_mode", "") == StudyRules.PIN ||
-            focusPrefs().getBoolean("motion_enabled", true))
+        focusPrefs().getBoolean("motion_enabled", false)
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
@@ -443,6 +473,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun setReturnRequired(required: Boolean) {
+        if (returnRequired == required) return
         returnRequired = required
         getSharedPreferences("studylock", MODE_PRIVATE).edit()
             .putBoolean("return_required", required)
@@ -452,8 +483,12 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     private fun enabled(key: String, default: Boolean): Boolean =
         currentConfig.optBoolean(key, default) && currentConfig.optBoolean("enabled", true)
 
+    private fun shouldRemind() = running === this && returnRequired &&
+        enabled("enabled", true) && (if (screenOff) pickupEnabled()
+        else outside && resumedActivity == null && enabled("app_switch_alarm", true))
+
     private fun triggerAlarm() {
-        if (!enabled("enabled", true)) return
+        if (!shouldRemind()) return
         if (!alarmActive) {
             alarmActive = true
             alarmStartedAt = System.currentTimeMillis()
@@ -465,6 +500,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     private val alarmRunnable = object : Runnable {
         override fun run() {
             if (!alarmActive) return
+            if (!shouldRemind()) { stopAlarm(); return }
             val seconds = currentConfig.optInt("repeat_seconds", 5).coerceIn(3, 30)
             if (enabled("voice_alarm", true) && tts == null) tts = TextToSpeech(this@CompanionService, this@CompanionService)
             speakReminder(alarmStep)
@@ -555,7 +591,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
             if (status != TextToSpeech.SUCCESS || running !== this) return@post
             ttsReady = true
             tts?.language = Locale.getDefault()
-            if (alarmActive) speakReminder(0)
+            if (alarmActive && shouldRemind()) speakReminder(0)
         }
     }
 

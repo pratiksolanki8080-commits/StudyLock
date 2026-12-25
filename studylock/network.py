@@ -575,7 +575,7 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                 if buf_to_client:
                     wlist.append(client)
 
-                r, w, x = select.select(rlist, wlist, [client, remote], 60)
+                r, w, x = select.select(rlist, wlist, [client, remote], 300)
                 if x or (not r and not w):
                     break
 
@@ -627,6 +627,29 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                 pass
 
 
+def study_service_hosts(sites: set[str]) -> set[str]:
+    """Companion endpoints for an explicitly selected chat service.
+
+    Work on the user's choices before adding the proxy's baseline domains.
+    A dependency must never recursively enable another service.
+    """
+    hosts = set()
+    if "gemini.google.com" in sites:
+        hosts.update({
+            "accounts.google.com", "apis.google.com", "ogs.google.com",
+            "clients6.google.com", "upload.google.com", "push.google.com",
+            "lh3.google.com", "googleusercontent.com", "usercontent.google.com",
+        })
+    if sites & {"chatgpt.com", "chat.openai.com", "openai.com"}:
+        hosts.update({
+            "chatgpt.com", "chat.openai.com", "auth.openai.com", "auth0.openai.com",
+            "api.openai.com", "oaistatic.com", "oaiusercontent.com", "oaistatsig.com",
+            "cdn.openaimerge.com", "challenges.cloudflare.com", "workos.imgix.net",
+            "lh3.googleusercontent.com", "avatars.githubusercontent.com", "gravatar.com",
+        })
+    return hosts
+
+
 class AllowlistProxy:
     def __init__(
         self,
@@ -639,7 +662,8 @@ class AllowlistProxy:
     ):
         self.port = port
         self.allowlist_mode = allowlist_mode
-        self.allowed = {d.lower().strip() for d in allowed_domains if d.strip()}
+        self.allowed = {d.lower().strip().strip(".") for d in allowed_domains if d.strip()}
+        self.allowed.update(study_service_hosts(self.allowed))
         self.allowed |= {
             "googleapis.com",
             "gstatic.com",

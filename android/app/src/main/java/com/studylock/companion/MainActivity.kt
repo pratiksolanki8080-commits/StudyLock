@@ -80,8 +80,14 @@ class MainActivity : Activity() {
         if (::urlInput.isInitialized) urlInput.setText(intent.data?.getQueryParameter("url") ?: urlInput.text.toString())
     }
 
+    override fun onPause() {
+        CompanionService.onStudyPause(this)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        CompanionService.onStudyResume(this)
         refreshStatus()
         val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
         if (prefs.getBoolean("monitoring_active", false) &&
@@ -94,14 +100,9 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        getSharedPreferences("studylock", MODE_PRIVATE).edit().putBoolean("app_visible", true).apply()
         refreshStatus()
     }
 
-    override fun onStop() {
-        getSharedPreferences("studylock", MODE_PRIVATE).edit().putBoolean("app_visible", false).apply()
-        super.onStop()
-    }
 
     private fun handlePairIntent(source: Intent?) {
         if (focusPrefs().getBoolean("monitoring_active", false)) return

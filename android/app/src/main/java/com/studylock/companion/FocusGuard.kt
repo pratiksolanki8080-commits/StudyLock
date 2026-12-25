@@ -40,8 +40,13 @@ class FocusGuard : AccessibilityService() {
         val mode = prefs.getString("focus_mode", "")
         if (mode != StudyRules.LIST) return
         val pkg = event.packageName?.toString() ?: return
+        if (session.accepts(pkg)) {
+            if (pkg in prefs.getStringSet("focus_apps", emptySet()).orEmpty() ||
+                pkg == PhonePolicy.GOOGLE || pkg == packageName) session.studyReturned()
+            return
+        }
         if (!StudyRules.redirect(prefs.getBoolean("monitoring_active", false), mode,
-                packageManager.getLaunchIntentForPackage(pkg) != null, session.accepts(pkg))) return
+                packageManager.getLaunchIntentForPackage(pkg) != null, false)) return
         val sent = performGlobalAction(GLOBAL_ACTION_HOME)
         val now = SystemClock.elapsedRealtime()
         if (now - lastNotice < 1200L) return

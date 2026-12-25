@@ -712,20 +712,15 @@ class PhoneLockServer:
         """Accept browser heartbeats without letting a hidden tab override an active APK."""
         now = time.time()
         with self._lock:
+            # Once the APK takes over, a background QR tab must neither trigger
+            # a false alarm nor conceal a stopped or removed companion.
+            if self._state["native_last_seen"]:
+                return
             self._state["paired"] = True
             self._state["last_seen"] = now
             if visible:
-                # Keep a breach latched until the Windows overlay observes and acknowledges it.
                 self._state["connected"] = True
             else:
-                native_alive = (
-                    bool(self._state.get("native_connected"))
-                    and now - float(self._state.get("native_last_seen") or 0.0) <= 8.0
-                )
-                if native_alive:
-                    # The browser page is expected to be hidden once the native APK opens.
-                    self._state["connected"] = True
-                    return
                 if not self._state["breached"]:
                     self._state["breach_count"] += 1
                 self._state["connected"] = False
@@ -813,8 +808,12 @@ class PhoneLockServer:
                         self._state["breach_count"] += 1
                     self._state["connected"] = False
                     self._state["breached"] = True
-                    self._state["breach_reason"] = "Phone disconnected or Wi-Fi turned off"
+                    self._state["breach_reason"] = (
+                        "Android monitoring lost. Reopen StudyLock and check Wi-Fi"
+                        if self._state["native_last_seen"] else "Phone disconnected or Wi-Fi turned off"
+                    )
             return {
+                "native_active": bool(self._state["native_last_seen"] and self._state["native_connected"] and self._state["connected"]),
                 "paired": bool(self._state["paired"]),
                 "connected": bool(self._state["connected"]),
                 "breached": bool(self._state["breached"]),

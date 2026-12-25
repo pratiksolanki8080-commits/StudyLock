@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 
 from studylock.adult_blocklist import ADULT_DOMAINS
 from studylock.network import DEFAULT_VPN_PROCESSES, SAFESEARCH_HOST_LINES
-from studylock.overlay import hash_pw
+from studylock.overlay import StudyOverlay, hash_pw
 from studylock.session import load_review_queue, load_stats, record_review_result
 from studylock.daily_plan import (
     DAY_NAMES,
@@ -505,7 +505,7 @@ class StudyLockDesktopApp:
         ).pack(anchor="w", pady=(10, 0))
 
         rules = self._new_page("Websites & apps")
-        c = self._card(rules, "Website rules", "One domain per line. Use an allowlist for study sites and a denylist for distractions.")
+        c = self._card(rules, "Website rules", "One domain per line. Allowing gemini.google.com or chatgpt.com includes supporting chat, upload and image hosts.")
         self._textbox(c, "allowed_sites", "ALLOWED WEBSITES", "wikipedia.org\ngithub.com\nstackoverflow.com\ndocs.python.org", 100)
         self._textbox(c, "custom_blocked_domains", "ALWAYS BLOCK THESE DOMAINS", "youtube.com\nreddit.com\ninstagram.com", 100)
         self._textbox(c, "blocked_keywords", "BLOCKED URL / WINDOW KEYWORDS", "shorts\nreels\nnetflix", 75, "Keywords apply to the local proxy and supported foreground-window checks.")
@@ -1627,6 +1627,11 @@ class StudyLockDesktopApp:
             apps_block = area("blocked_apps")
             if yes("block_vpn", True):
                 apps_block = list(dict.fromkeys(apps_block + DEFAULT_VPN_PROCESSES))
+            overlap = {StudyOverlay._normalize(v) for v in area("allowed_apps")} & {
+                StudyOverlay._normalize(v) for v in apps_block
+            }
+            if overlap:
+                raise ValueError("Remove conflicting apps from one list before starting: " + ", ".join(sorted(overlap)))
             extra_hosts = list(SAFESEARCH_HOST_LINES) if yes("safe_search", True) else []
 
             password_hash = None
