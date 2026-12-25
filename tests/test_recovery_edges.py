@@ -73,3 +73,40 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(OSError):
             network.restore_all_network()
         dns.assert_called_once()
+
+    def test_backup_appearing_during_write_is_never_replaced(self):
+        from studylock.recovery_files import write_record
+        network.PROXY_BACKUP.write_bytes(b"original")
+        with self.assertRaises(FileExistsError):
+            write_record(network.PROXY_BACKUP, b"later")
+        self.assertEqual(network.PROXY_BACKUP.read_bytes(), b"original")
+        self.assertFalse(list(self.folder.glob("*.tmp")))
+
+    @patch("studylock.recovery_files.os.fsync", side_effect=OSError("disk unavailable"))
+    def test_failed_flush_keeps_hosts_and_network_unchanged(self, sync):
+        self.hosts.write_bytes(b"# personal\r\n")
+        self.assertFalse(session.apply_hosts_block(["example.org"])[0])
+        self.assertEqual(self.hosts.read_bytes(), b"# personal\r\n")
+        reg = MagicMock()
+        reg.QueryValueEx.side_effect = [(0, 0), ("", 0), ("", 0)]
+        with patch.dict("sys.modules", winreg=reg):
+            self.assertFalse(network.set_system_proxy(True, snapshot=True)[0])
+            reg.SetValueEx.assert_not_called()
+        with patch.object(network, "_interface_names", return_value=["LAN"]), \
+             patch.object(network, "_capture_adapter_dns", return_value=dict(mode="dhcp", servers=[])), \
+             patch.object(network, "_run") as run:
+            self.assertFalse(network.apply_family_dns()[0])
+            run.assert_not_called()
+        self.assertEqual(sync.call_count, 3)
+        self.assertEqual(list(self.folder.iterdir()), [self.hosts])
+
+    def test_guard_never_reenables_proxy_after_loss_of_original_snapshot(self):
+        reg = MagicMock()
+        with patch.dict("sys.modules", winreg=reg):
+            self.assertFalse(network.set_system_proxy(True, snapshot=False)[0])
+            network.PROXY_BACKUP.write_text('{"ProxyEnable":0')
+            self.assertFalse(network.set_system_proxy(True, snapshot=False)[0])
+            reg.OpenKey.assert_not_called()
+            network.PROXY_BACKUP.write_text('{"ProxyEnable":0,"ProxyServer":"","ProxyOverride":""}')
+            self.assertTrue(network.set_system_proxy(True, snapshot=False)[0])
+            self.assertTrue(network.PROXY_BACKUP.exists())

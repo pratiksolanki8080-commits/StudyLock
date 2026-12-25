@@ -1,0 +1,30 @@
+name: Verified StudyLock preview
+on:
+  push:
+    branches: [review/phone-study-list]
+    paths: [.github/workflows/android-preview.yml]
+permissions: {}
+jobs:
+  preview:
+    if: github.event.before == '34481e6b37656d591e6e0bdcca0f99dc1423f17c' && github.event.head_commit.message == 'Publish verified Android preview 6'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51774621624
+          name: StudyLock-Android-APK
+      - name: Verify APK and publish a separate Android preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "e928198f04b8450affd3e510bb19be1f57fb7bce558a063aef80087ccf2f9f76  StudyLock-Android.apk" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          gh release create android-1.3-preview6 StudyLock-Android.apk SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title 'StudyLock Android 1.3 preview 6 · Offline study timer' \
+            --notes 'Use Study list in the installed app and wait for PC connected. The last synced countdown continues on Android if your laptop shuts down or Wi-Fi drops. For Flowtime or no initial sync, choose a backup duration before starting. The default is 60 minutes. Password exit stays available. Android still controls force-stop and permissions. Compatible with Windows preview 5. This build is debug-signed. Finish active sessions and note your settings before removing an older APK if the signature differs. Built from 34481e6b37656d591e6e0bdcca0f99dc1423f17c.'

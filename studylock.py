@@ -21,12 +21,14 @@ if __name__ == "__main__" and "--demo" in sys.argv and "--resume" not in sys.arg
     raise SystemExit(0)
 
 import time
+import math
 import tkinter as tk
 from tkinter import messagebox
 
 from studylock.adult_blocklist import ADULT_DOMAINS
 from studylock.daily_plan import record_daily_session
 from studylock.guard import SessionGuard
+from studylock import instance
 from studylock.network import (
     DEFAULT_VPN_PROCESSES,
     PROXY_PORT,
@@ -45,6 +47,7 @@ from studylock.phone_lock import (
     PhoneLockServer,
 )
 from studylock.session import (
+    STATE_FILE,
     adjust_phone_pause_for_resume,
     apply_hosts_block,
     clear_parking_lot,
@@ -934,6 +937,7 @@ class SetupUI:
             start_lock_session(session, network_preapplied=True)
 
     def run(self) -> None:
+        instance.listen(self.root, self.root.deiconify)
         self.root.mainloop()
 
 
@@ -941,13 +945,47 @@ def main() -> None:
     resume = "--resume" in sys.argv
     legacy_ui = "--legacy-ui" in sys.argv
 
+    try:
+        if not instance.claim(notify=not resume):
+            return
+    except OSError:
+        messagebox.showerror("StudyLock is unavailable",
+            "Could not verify whether StudyLock is already open. Check the notification area. "
+            "If stuck, run StudyLock Emergency Restore from Start.")
+        return
+
     session = load_session()
-    if session and (
-        session.get("mode") == "flowtime" or float(session.get("end_unix", 0)) > time.time()
-    ):
-        start_lock_session(session)
+    if session is None and STATE_FILE.exists():
+        messagebox.showerror("Interrupted session", "StudyLock cannot read the saved session. "
+            "Run StudyLock Emergency Restore from Start before starting another session.")
         return
     if session:
+        try:
+            # Check a copy so the real resume path applies and saves the pause once.
+            now = time.time()
+            adjusted = session.copy()
+            adjust_phone_pause_for_resume(adjusted, now)
+            end = float(adjusted.get("end_unix") or 0)
+            if not math.isfinite(end):
+                raise ValueError("Invalid end time")
+            active = adjusted.get("mode") == "flowtime" or end > now
+        except (ValueError, TypeError, OverflowError):
+            messagebox.showerror("Interrupted session", "Invalid timer. Run StudyLock Emergency Restore from Start.")
+            return
+        if active:
+            recover = messagebox.askyesno(
+                "StudyLock · Interrupted session",
+                "End the interrupted session and restore saved network settings?\n\n"
+                "Yes  —  End and restore. No phone or QR code needed.\n"
+                "No  —  Resume studying. Open Phone QR and scan the new code.\n\n"
+                "If this window stops responding, run StudyLock Emergency Restore from Start.",
+                default="no",
+            )
+            if recover:
+                unlock_cleanup(held=False, parking_lot=session.get("parking_lot") or [])
+            else:
+                start_lock_session(session)
+            return
         unlock_cleanup()
     if resume:
         return

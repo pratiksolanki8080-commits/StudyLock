@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag to create or update (for example v1.2.0)"
+        description: "Release tag to create or update (for example v1.3.0)"
         required: true
-        default: "v1.2.0"
+        default: "v1.3.0"
         type: string
 
 permissions:
@@ -20,8 +20,8 @@ jobs:
   checks:
     if: >-
       github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') ||
-      (github.ref == 'refs/heads/main' && github.event.before == '3d0a093b729dc97b039f5114dd0337b621f76c3e'
-      && github.event.head_commit.message == 'Publish StudyLock v1.2.0')
+      (github.ref == 'refs/heads/main' && github.event.before == '59c991fafa5a9f1afb61e8cc0fe4b1dba4093c4b'
+      && github.event.head_commit.message == 'Publish StudyLock v1.3.0')
     name: Python, regression, and workflow checks
     uses: ./.github/workflows/python-checks.yml
     permissions:
@@ -49,12 +49,20 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
+  pairing:
+    needs: android
+    uses: ./.github/workflows/android-pairing-smoke.yml
+    permissions:
+      actions: read
+      contents: read
+
   publish:
     name: Attach binaries to GitHub Release
     needs:
       - checks
       - windows
       - android
+      - pairing
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -79,7 +87,7 @@ jobs:
         env:
           WINDOWS_SIGNED: ${{ secrets.WINDOWS_PFX_BASE64 != '' }}
           ANDROID_SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-          RELEASE_TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.2.0' }}
+          RELEASE_TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.0' }}
         run: |
           set -euo pipefail
 
@@ -140,9 +148,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.2.0' }}
+          tag_name: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.0' }}
           target_commitish: ${{ github.sha }}
-          name: StudyLock ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.2.0' }}
+          name: StudyLock ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.0' }}
           body_path: release-assets/release-notes.md
           files: |
             release-assets/StudyLock.exe

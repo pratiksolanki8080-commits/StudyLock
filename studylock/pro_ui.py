@@ -9,14 +9,16 @@ import tkinter as tk
 import webbrowser
 from io import BytesIO
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, simpledialog
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw
 
 from studylock.adult_blocklist import ADULT_DOMAINS
 from studylock.network import DEFAULT_VPN_PROCESSES, SAFESEARCH_HOST_LINES
-from studylock.overlay import hash_pw
+from studylock.overlay import StudyOverlay
+from studylock import passwords
+from studylock.recovery_files import write_record
 from studylock.session import load_review_queue, load_stats, record_review_result
 from studylock.daily_plan import (
     DAY_NAMES,
@@ -143,6 +145,7 @@ class StudyLockDesktopApp:
         self.root.grid_rowconfigure(0, weight=1)
         self.session: dict | None = None
         self.prefs = _read_preferences()
+        self.exit_record = self.prefs.get("exit_record")
         self._vars: dict[str, tk.Variable] = {}
         self._entries: dict[str, ctk.CTkEntry] = {}
         self._boxes: dict[str, ctk.CTkTextbox] = {}
@@ -505,13 +508,15 @@ class StudyLockDesktopApp:
         ).pack(anchor="w", pady=(10, 0))
 
         rules = self._new_page("Websites & apps")
-        c = self._card(rules, "Website rules", "One domain per line. Use an allowlist for study sites and a denylist for distractions.")
+        c = self._card(rules, "Website rules", "One domain per line. Allowing gemini.google.com or chatgpt.com includes supporting chat, upload and image hosts.")
         self._textbox(c, "allowed_sites", "ALLOWED WEBSITES", "wikipedia.org\ngithub.com\nstackoverflow.com\ndocs.python.org", 100)
         self._textbox(c, "custom_blocked_domains", "ALWAYS BLOCK THESE DOMAINS", "youtube.com\nreddit.com\ninstagram.com", 100)
         self._textbox(c, "blocked_keywords", "BLOCKED URL / WINDOW KEYWORDS", "shorts\nreels\nnetflix", 75, "Keywords apply to the local proxy and supported foreground-window checks.")
         a = self._card(rules, "Application rules", "Use process names such as chrome.exe or Discord.exe.")
         self._textbox(a, "allowed_apps", "ALLOWED APPLICATIONS", "Code.exe\nchrome.exe", 75)
         self._pick_process_button(a, "allowed_apps", "Browse allowed applications")
+        ctk.CTkButton(a, text="Add YouTube in Brave", fg_color=SAGE_DARK,
+                      command=self._add_youtube).pack(anchor="w", pady=6)
         self._textbox(a, "blocked_apps", "BLOCKED APPLICATIONS", "Discord.exe\nSteam.exe", 75)
         self._pick_process_button(a, "blocked_apps", "Browse blocked applications")
         self._switch(a, "block_vpn", "Include common VPN applications in the block list", True)
@@ -689,9 +694,12 @@ class StudyLockDesktopApp:
         self._switch(c, "safe_search", "Apply supported Safe Search host rules", True)
         self._switch(c, "use_proxy", "Enable the local website filtering proxy", True)
         self._switch(c, "strict_allowlist", "Strict mode: only allow websites listed in the allowlist", True)
-        self._switch(c, "use_password", "Require an emergency password after the urge gate", False)
-        password_entry = self._entry(c, "emergency_password", "EMERGENCY PASSWORD", "", "Enter a password for emergency unlock")
-        password_entry.configure(show="*")
+        self.password_btn = ctk.CTkButton(c, command=self._manage_password,
+            text="Change or remove exit password" if self.exit_record else "Set exit password",
+            fg_color=SAGE_DARK)
+        self.password_btn.pack(anchor="w", pady=8)
+        ctk.CTkLabel(c, text="Once set, the same password is required for early exit every session. Changes require the current password.",
+                     wraplength=710, text_color=MUTED).pack(anchor="w")
         ctk.CTkButton(c, text="Emergency recovery instructions", fg_color=SAGE_DARK,
                       command=self._recovery_help).pack(anchor="w", pady=10)
         ctk.CTkLabel(c, text="Protection is designed to add friction for self-control. It is not a secure Windows kiosk and administrators can still bypass some layers.", text_color=GOLD, font=("Segoe UI", 9), wraplength=800, justify="left").pack(anchor="w", pady=(12, 0))
@@ -1100,7 +1108,7 @@ class StudyLockDesktopApp:
                 f"{schedule['start_time']} to {schedule['end_time']}.",
                 parent=self.root,
             )
-        except (ValueError, KeyError) as exc:
+        except (ValueError, KeyError, OSError) as exc:
             messagebox.showerror("StudyLock · Weekly schedule", str(exc), parent=self.root)
 
     def _handle_daily_prompts(self) -> None:
@@ -1565,6 +1573,55 @@ class StudyLockDesktopApp:
             button.configure(fg_color=SAGE_DARK if key == name else "transparent",
                              text_color=GOLD if key == name else TEXT)
 
+    def _add_youtube(self):
+        if not messagebox.askokcancel("Allow YouTube in Brave?",
+                "This allows the Brave browser process, including regular windows. Website filters still apply. "
+                "YouTube and youtu.be will be removed from Always block. Shorts keywords stay blocked.",
+                parent=self.root):
+            return
+        for key, additions in (("allowed_sites", ["youtube.com", "youtu.be"]),
+                               ("allowed_apps", ["brave.exe", "brave_proxy.exe"]),
+                               ("custom_blocked_domains", [])):
+            box = self._boxes[key]
+            lines = box.get("1.0", "end").splitlines()
+            if not additions:
+                lines = [x for x in lines if _domain(x) not in {"youtube.com", "youtu.be"}]
+            lines.extend(x for x in additions if x not in lines)
+            box.delete("1.0", "end")
+            box.insert("1.0", "\n".join(lines))
+
+    def _manage_password(self):
+        def ask(label):
+            return simpledialog.askstring("StudyLock exit password", label, show="*", parent=self.root)
+
+        previous = self.exit_record
+        if previous:
+            current = ask("Current password")
+            if current is None:
+                return
+            if not passwords.matches(current, previous):
+                messagebox.showerror("StudyLock", "Incorrect current password.", parent=self.root)
+                return
+        prompt = "New password (6–128 characters)"
+        value = ask(prompt + (" or leave blank to remove" if previous else ""))
+        if value is None:
+            return
+        try:
+            if previous and not value:
+                if not messagebox.askyesno("Remove password?", "Allow early exit after the urge gate without a password?", parent=self.root):
+                    return
+                self.exit_record = None
+            else:
+                if value != ask("Repeat the new password"):
+                    raise ValueError("Passwords differ. Your previous settings are unchanged.")
+                self.exit_record = passwords.create(value)
+            self._save_preferences()
+        except (ValueError, OSError) as exc:
+            self.exit_record = previous
+            messagebox.showerror("Password not saved", str(exc), parent=self.root)
+            return
+        self.password_btn.configure(text="Change or remove exit password" if self.exit_record else "Set exit password")
+
     def _save_preferences(self, password: str = "") -> None:
         if self.demo_mode:
             return
@@ -1578,10 +1635,11 @@ class StudyLockDesktopApp:
         for key, widget in self._boxes.items():
             data[key] = widget.get("1.0", "end").strip()
         data.pop("emergency_password", None)
+        data["exit_record"] = self.exit_record
         data["audio_preset"] = self.audio_preset
         path = _settings_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        write_record(path, json.dumps(data, indent=2).encode(), replace=True)
 
     def _start_session(self) -> None:
         if self.demo_mode:
@@ -1627,14 +1685,17 @@ class StudyLockDesktopApp:
             apps_block = area("blocked_apps")
             if yes("block_vpn", True):
                 apps_block = list(dict.fromkeys(apps_block + DEFAULT_VPN_PROCESSES))
+            overlap = {StudyOverlay._normalize(v) for v in area("allowed_apps")} & {
+                StudyOverlay._normalize(v) for v in apps_block
+            }
+            if overlap:
+                raise ValueError("Remove conflicting apps from one list before starting: " + ", ".join(sorted(overlap)))
             extra_hosts = list(SAFESEARCH_HOST_LINES) if yes("safe_search", True) else []
 
-            password_hash = None
-            if yes("use_password", False):
-                password = text("emergency_password")
-                if not password:
-                    raise ValueError("Enter the emergency password, or switch that option off.")
-                password_hash = hash_pw(password)
+            password_hash = self.exit_record
+            for site in allowed_sites:
+                if any(site == d or site.endswith("." + d) for d in custom_blocked):
+                    raise ValueError(f"{site} is also blocked. Remove the conflicting entry under Always block.")
 
             schedule_short_breaks = yes("schedule_short_breaks", True)
             break_interval_minutes = int(text("break_interval_minutes") or "30") if schedule_short_breaks else 0
@@ -1716,7 +1777,7 @@ class StudyLockDesktopApp:
             self.session = session
             self._stop_tray_icon()
             self.root.destroy()
-        except (ValueError, KeyError) as exc:
+        except (ValueError, KeyError, OSError) as exc:
             messagebox.showerror("StudyLock", str(exc), parent=self.root)
 
     def _tray_image(self) -> Image.Image:
@@ -1826,6 +1887,8 @@ class StudyLockDesktopApp:
         self.root.destroy()
 
     def run(self) -> dict | None:
+        from studylock.instance import listen
+        listen(self.root, self._restore_from_tray)
         self.root.mainloop()
         return self.session
 

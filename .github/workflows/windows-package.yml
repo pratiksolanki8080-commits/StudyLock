@@ -12,6 +12,7 @@ on:
     branches:
       - "feat/studylock-pro-desktop-android"
       - "review/studylock-1.2"
+      - "review/phone-study-list"
   pull_request:
     branches:
       - "main"
@@ -21,6 +22,7 @@ permissions:
 
 jobs:
   build-windows:
+    if: github.ref != 'refs/heads/review/phone-study-list' || github.event_name != 'push' || github.event.head_commit.message == 'Validate StudyLock v1.3.0'
     runs-on: windows-latest
     steps:
       - name: Check out repository
@@ -50,8 +52,22 @@ jobs:
             throw "Emergency recovery script has PowerShell syntax errors."
           }
 
+      - name: Verify single-instance handoff on Windows
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import subprocess, sys
+          from studylock import instance
+          assert instance.claim()
+          subprocess.run([sys.executable, "-c", "from studylock import instance; assert not instance.claim()"], check=True)
+          assert instance._kernel.WaitForSingleObject(instance._event, 2000) == 0
+          PYTHON
+
       - name: Exercise demo and desktop navigation
         run: python tools/smoke_dashboard.py
+
+      - name: Check interrupted pairing and focus window recovery
+        run: python tools/smoke_interrupted.py
 
       - name: Capture preview artifacts with sample data
         if: github.ref == 'refs/heads/review/studylock-1.2'
@@ -138,6 +154,11 @@ jobs:
           WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: ./tools/sign_windows.ps1 -Target "installer/Output/StudyLockSetup.exe"
+
+      - name: Install, interrupt, recover and uninstall on the hosted runner
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 6
+        run: python tools/smoke_installer.py
 
       - name: Upload Windows installer and portable packages
         uses: actions/upload-artifact@v4

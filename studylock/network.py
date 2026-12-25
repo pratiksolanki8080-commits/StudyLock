@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from studylock.process_utils import hidden_subprocess_kwargs
+from studylock.recovery_files import write_record
 
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "StudyLock"
 DNS_BACKUP = STATE_DIR / "dns_backup.json"
@@ -119,21 +120,24 @@ def _capture_adapter_dns(name: str) -> dict:
     return {"mode": "unknown", "servers": []}
 
 
+def _proxy_record() -> dict | None:
+    try:
+        data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
+        if (isinstance(data, dict)
+                and type(data.get("ProxyEnable")) is int and data["ProxyEnable"] in (0, 1)
+                and isinstance(data.get("ProxyServer"), str)
+                and isinstance(data.get("ProxyOverride"), str)):
+            return data
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
 def snapshot_proxy() -> bool:
     """Save the current proxy settings, refusing to invent defaults after a registry error."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-
     if PROXY_BACKUP.exists():
-        try:
-            data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
-            return (
-                isinstance(data, dict)
-                and type(data.get("ProxyEnable")) is int and data["ProxyEnable"] in (0, 1)
-                and isinstance(data.get("ProxyServer"), str)
-                and isinstance(data.get("ProxyOverride"), str)
-            )
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            return False
+        return _proxy_record() is not None
 
     try:
         import winreg
@@ -164,16 +168,15 @@ def snapshot_proxy() -> bool:
         if enabled not in (0, 1):
             return False
 
-        PROXY_BACKUP.write_text(
-            json.dumps(
+        write_record(
+            PROXY_BACKUP, json.dumps(
                 {
                     "ProxyEnable": enabled,
                     "ProxyServer": server,
                     "ProxyOverride": override,
                 },
                 indent=2,
-            ),
-            encoding="utf-8",
+            ).encode("utf-8"),
         )
         return True
     except Exception:
@@ -183,23 +186,12 @@ def snapshot_proxy() -> bool:
 
 def restore_proxy_from_snapshot() -> None:
     """Restore the user's proxy only when StudyLock has a valid pre-session snapshot."""
-    if not PROXY_BACKUP.exists():
+    data = _proxy_record()
+    if data is None:
         return
-
-    try:
-        data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return
-        enabled = data["ProxyEnable"]
-        server = data["ProxyServer"]
-        override = data["ProxyOverride"]
-        if type(enabled) is not int or not isinstance(server, str) or not isinstance(override, str):
-            return
-        if enabled not in (0, 1):
-            return
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
-        # A corrupt snapshot is not permission to overwrite unknown user settings.
-        return
+    enabled = data["ProxyEnable"]
+    server = data["ProxyServer"]
+    override = data["ProxyOverride"]
 
     try:
         import winreg
@@ -300,7 +292,7 @@ def apply_family_dns() -> tuple[bool, str]:
             "family_dns": list(FAMILY_DNS),
         }
         try:
-            DNS_BACKUP.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+            write_record(DNS_BACKUP, json.dumps(snapshot, indent=2).encode("utf-8"))
         except OSError as exc:
             return False, f"Could not save DNS backup; network settings were not changed: {exc}"
 
@@ -404,6 +396,8 @@ def set_system_proxy(
     try:
         import winreg
 
+        if enable and not snapshot and _proxy_record() is None:
+            return False, "Cannot repair the proxy without the original StudyLock backup."
         if enable and snapshot and not snapshot_proxy():
             return False, "Could not safely save your existing proxy settings; proxy was not changed."
         key = winreg.OpenKey(
@@ -434,11 +428,15 @@ def restore_all_network() -> None:
 
 
 class _ReusableThreadingTCPServer(socketserver.ThreadingTCPServer):
+    request_queue_size = 64
     allow_reuse_address = True
     daemon_threads = True
 
 
 class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
+    # The relay reads from the socket directly. Never prefetch the start of
+    # a prompt body or TLS handshake into a separate buffered header reader.
+    rbufsize = 0
     allowed: set[str] = set()
     blocked_domains: set[str] = set()
     blocked_keywords: list[str] = []
@@ -562,20 +560,31 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
         buf_to_remote = bytearray()
         buf_to_client = bytearray()
         max_buf = 262144
+        client_eof = remote_eof = sent_fin = False
         try:
             while True:
                 rlist: list[socket.socket] = []
                 wlist: list[socket.socket] = []
-                if len(buf_to_remote) < max_buf:
+                # EOF means no more incoming bytes. Bytes read on the previous
+                # iteration still have to reach their destination before closing.
+                if remote_eof and not buf_to_client:
+                    break
+                if client_eof and not buf_to_remote and not sent_fin and not remote_eof:
+                    try:
+                        remote.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        break
+                    sent_fin = True
+                if not client_eof and not remote_eof and len(buf_to_remote) < max_buf:
                     rlist.append(client)
-                if len(buf_to_client) < max_buf:
+                if not remote_eof and len(buf_to_client) < max_buf:
                     rlist.append(remote)
-                if buf_to_remote:
+                if buf_to_remote and not remote_eof:
                     wlist.append(remote)
                 if buf_to_client:
                     wlist.append(client)
 
-                r, w, x = select.select(rlist, wlist, [client, remote], 60)
+                r, w, x = select.select(rlist, wlist, [client, remote], 900)
                 if x or (not r and not w):
                     break
 
@@ -583,8 +592,9 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                     try:
                         chunk = client.recv(65536)
                         if not chunk:
-                            break
-                        buf_to_remote.extend(chunk)
+                            client_eof = True
+                        else:
+                            buf_to_remote.extend(chunk)
                     except BlockingIOError:
                         pass
                     except OSError:
@@ -594,14 +604,15 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                     try:
                         chunk = remote.recv(65536)
                         if not chunk:
-                            break
-                        buf_to_client.extend(chunk)
+                            remote_eof = True
+                        else:
+                            buf_to_client.extend(chunk)
                     except BlockingIOError:
                         pass
                     except OSError:
                         break
 
-                if remote in w and buf_to_remote:
+                if not remote_eof and remote in w and buf_to_remote:
                     try:
                         sent = remote.send(buf_to_remote)
                         if sent > 0:
@@ -627,6 +638,34 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                 pass
 
 
+def study_service_hosts(sites: set[str]) -> set[str]:
+    """Companion endpoints for an explicitly selected chat service.
+
+    Work on the user's choices before adding the proxy's baseline domains.
+    A dependency must never recursively enable another service.
+    """
+    hosts = set()
+    if "youtube.com" in sites:
+        hosts.update({"googlevideo.com", "ytimg.com", "yt3.ggpht.com",
+                      "yt3.googleusercontent.com", "accounts.google.com"})
+    if "gemini.google.com" in sites:
+        hosts.update({
+            "accounts.google.com", "apis.google.com", "ogs.google.com",
+            "bard.google.com", "clients1.google.com", "clients4.google.com",
+            "content.google.com",
+            "clients6.google.com", "upload.google.com", "push.google.com",
+            "lh3.google.com", "googleusercontent.com", "usercontent.google.com",
+        })
+    if sites & {"chatgpt.com", "chat.openai.com", "openai.com"}:
+        hosts.update({
+            "chatgpt.com", "chat.openai.com", "auth.openai.com", "auth0.openai.com",
+            "api.openai.com", "oaistatic.com", "oaiusercontent.com", "oaistatsig.com",
+            "cdn.openaimerge.com", "challenges.cloudflare.com", "workos.imgix.net",
+            "lh3.googleusercontent.com", "avatars.githubusercontent.com", "gravatar.com",
+        })
+    return hosts
+
+
 class AllowlistProxy:
     def __init__(
         self,
@@ -639,7 +678,8 @@ class AllowlistProxy:
     ):
         self.port = port
         self.allowlist_mode = allowlist_mode
-        self.allowed = {d.lower().strip() for d in allowed_domains if d.strip()}
+        self.allowed = {d.lower().strip().strip(".") for d in allowed_domains if d.strip()}
+        self.allowed.update(study_service_hosts(self.allowed))
         self.allowed |= {
             "googleapis.com",
             "gstatic.com",

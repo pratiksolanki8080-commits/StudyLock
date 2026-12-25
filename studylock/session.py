@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from studylock.process_utils import hidden_subprocess_kwargs
+from studylock.recovery_files import write_record
 
 APP_NAME = "StudyLock"
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / APP_NAME
@@ -47,12 +48,7 @@ def load_session() -> dict | None:
 
 def save_session(payload: dict) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    temp = STATE_FILE.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    try:
-        temp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        temp.replace(STATE_FILE)
-    finally:
-        temp.unlink(missing_ok=True)
+    write_record(STATE_FILE, json.dumps(payload, indent=2).encode("utf-8"), replace=True)
 
 
 def clear_session() -> None:
@@ -192,7 +188,7 @@ def apply_hosts_block(
         cleaned = _strip_studylock_block(original)
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         if not HOSTS_BACKUP.exists():
-            HOSTS_BACKUP.write_bytes(original.encode("utf-8", errors="surrogateescape"))
+            write_record(HOSTS_BACKUP, original.encode("utf-8", errors="surrogateescape"))
     except (OSError, ValueError) as exc:
         return False, f"Hosts unchanged: {exc}"
     lines = [HOSTS_MARKER_BEGIN, "# Managed by StudyLock - do not edit by hand"]

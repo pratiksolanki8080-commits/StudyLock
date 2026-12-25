@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+from studylock.passwords import matches
 import math
+import ntpath
 import os
 import threading
 import time
@@ -193,6 +195,7 @@ class StudyOverlay:
         self._last_tick_unix = time.time()
         self._was_timer_frozen = False
         self._was_phone_paired = False
+        self._native_paired_once = False
 
         self.urge_count = 0
         self.parking_lot: list[str] = load_parking_lot()
@@ -244,7 +247,7 @@ class StudyOverlay:
 
     @staticmethod
     def _normalize(name: str) -> str:
-        name = name.lower().strip()
+        name = ntpath.basename(name.strip().strip('"')).lower().strip()
         if not name:
             return ""
         return name if name.endswith(".exe") else name + ".exe"
@@ -384,6 +387,11 @@ class StudyOverlay:
             bg=INPUT, fg=FG, activebackground=SURFACE_2, activeforeground=FG,
             relief="flat", padx=18, pady=10, font=("Segoe UI", 10), cursor="hand2",
         ).pack(side="left", padx=6)
+        if self.allowed_apps:
+            tk.Button(
+                actions, text="Use study apps", command=self.root.iconify,
+                bg=SAGE, fg=BG, relief="flat", padx=14, pady=10, cursor="hand2",
+            ).pack(side="left", padx=6)
         self.nudge_lbl = tk.Label(
             focus_card, text="", font=("Segoe UI", 9, "bold"), fg=AMBER, bg=CARD, wraplength=620,
         )
@@ -482,6 +490,7 @@ class StudyOverlay:
         if self._in_pill_mode:
             self._exit_pill_mode()
 
+        self.phone_lock.refresh_pairing_address()
         frame = tk.Frame(self.root, bg=CARD, padx=28, pady=22, highlightbackground=AMBER, highlightthickness=1)
         frame.place(relx=0.5, rely=0.5, anchor="center", width=500)
         self._phone_qr_frame = frame
@@ -495,7 +504,7 @@ class StudyOverlay:
         ).pack()
         tk.Label(
             frame,
-            text="Scan on the same Wi-Fi to mirror the timer. Leaving this screen is detected; Windows pauses if breach-pause is enabled.",
+            text="Scan this code on the same Wi-Fi. Old links expire after a restart. Use Refresh QR if Wi-Fi changed.",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=CARD,
@@ -512,6 +521,7 @@ class StudyOverlay:
         tk.Label(
             url_row,
             text=self.phone_lock.url,
+            wraplength=300,
             font=("Consolas", 9),
             fg=FG,
             bg=INPUT,
@@ -596,6 +606,13 @@ class StudyOverlay:
             font=("Segoe UI", 10, "bold"),
         ).pack(side="left", padx=6)
 
+        def redraw():
+            close_card(False)
+            self._open_phone_qr_card()
+
+        tk.Button(btn_row, text="Refresh QR", command=redraw, bg=INPUT, fg=SAGE,
+                  relief="flat", padx=8, pady=8).pack(side="left", padx=4)
+
         if self.require_phone_lock and not st["paired"] and not self._skipped_phone_req:
             # Give a required scan a deliberate fallback when Wi-Fi is unavailable.
             def request_skip() -> None:
@@ -620,7 +637,7 @@ class StudyOverlay:
                 close_card(offline)
 
             skip = tk.Button(
-                btn_row,
+                frame,
                 text="Can't pair? Study offline",
                 command=request_skip,
                 bg=INPUT,
@@ -630,7 +647,7 @@ class StudyOverlay:
                 pady=8,
                 font=("Segoe UI", 9),
             )
-            skip.pack(side="left", padx=6)
+            skip.pack(pady=(6, 0))
 
     def _on_space(self, event) -> None:
         if isinstance(event.widget, (tk.Entry, tk.Text)):
@@ -1168,7 +1185,7 @@ class StudyOverlay:
             def confirm_end() -> None:
                 if self.pw_hash:
                     entered = pw_entry_ref[0].get() if pw_entry_ref else ""
-                    if hash_pw(entered) != self.pw_hash:
+                    if not matches(entered, self.pw_hash):
                         err_lbl_ref[0].config(text="Incorrect password.")
                         return
                 gate_alive[0] = False
@@ -1818,12 +1835,25 @@ class StudyOverlay:
                 except Exception:
                     pass
 
+    def _return_to_study_apps(self) -> None:
+        """Yield the desktop once at APK handoff. Never steal focus on future ticks."""
+        if not self.allowed_apps or self._break_active or self._urge_open or self._in_pill_mode:
+            return
+        if self._phone_qr_frame is not None:
+            self._phone_qr_frame.destroy()
+            self._phone_qr_frame = self._phone_qr_status_lbl = None
+        if self.root.state() in ("zoomed", "normal"):
+            self.root.iconify()
+
     def _sync_phone_state(self, dt: float) -> bool:
         """Check phone heartbeat, update UI badges, and freeze timer on breach/unpaired."""
         if self.phone_lock is None:
             return False
 
         st = self.phone_lock.check_status()
+        if st.get("native_active") and not self._native_paired_once:
+            self._native_paired_once = True
+            self._return_to_study_apps()
         paired = st["paired"]
         connected = st["connected"]
         breached = st["breached"]
@@ -2107,11 +2137,13 @@ class StudyOverlay:
                 pass
 
     def run(self) -> None:
+        from studylock.instance import listen
+        listen(self.root, self._restore_focus_window)
         if self.audio_preset and self.audio_preset != "none":
             threading.Thread(target=play_loop, args=(self.audio_preset,), daemon=True).start()
         threading.Thread(target=self._watch_loop, daemon=True).start()
         if self.require_phone_lock and self.phone_lock is not None:
-            self.root.after(250, self._open_phone_qr_card)
+            self.root.after(250, lambda: None if self._was_phone_paired else self._open_phone_qr_card())
         self.root.after(0, self._maximize_focus_window)
         self.root.after(200, self._maximize_focus_window)
         self.root.after(350, self._start_tray_icon)

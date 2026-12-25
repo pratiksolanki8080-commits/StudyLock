@@ -122,7 +122,7 @@ def make_qr_matrix(data: str) -> list[list[bool]] | None:
             version=None,
             error_correction=qrcode.constants.ERROR_CORRECT_M,
             box_size=1,
-            border=2,
+            border=4,
         )
         qr.add_data(data)
         qr.make(fit=True)
@@ -381,7 +381,7 @@ _MOBILE_HTML = r"""<!DOCTYPE html>
 
   function sendBreach(reason) {
     if (ended) return;
-    const payload = JSON.stringify({ reason: reason || "Switched away from StudyLock" });
+    const payload = JSON.stringify({ source: "browser", reason: reason || "Switched away from StudyLock" });
     if (navigator.sendBeacon) {
       navigator.sendBeacon("/api/breach" + q, new Blob([payload], { type: "application/json" }));
     } else {
@@ -596,6 +596,14 @@ class PhoneLockServer:
             "parking_lot": [],
         }
 
+    def refresh_pairing_address(self) -> None:
+        # The listener already uses all interfaces. Re-read DHCP after sleep
+        # without changing the token and disconnecting a valid APK.
+        address = get_lan_ip()
+        if address != "127.0.0.1":
+            self.lan_ip = address
+            self.url = f"http://{address}:{self.port}/?t={self.token}"
+
     def start(self) -> tuple[bool, str]:
         try:
             self._firewall_added = add_firewall_rule(self.port)
@@ -635,8 +643,14 @@ class PhoneLockServer:
                     if parsed.path in ("/", "/index.html"):
                         if not self._check_token():
                             self.send_response(403)
+                            self.send_header("Content-Type", "text/plain; charset=utf-8")
+                            self.send_header("Cache-Control", "no-store")
                             self.end_headers()
-                            self.wfile.write(b"Scan the current QR code from StudyLock on your PC.")
+                            self.wfile.write(
+                                b"This pairing link has expired. Close this tab. On the PC, reopen "
+                                b"StudyLock, click Phone QR and scan the code now displayed. "
+                                b"If the desktop is stuck, use StudyLock Emergency Restore from Start."
+                            )
                             return
                         raw = _MOBILE_HTML.encode("utf-8")
                         self.send_response(200)
@@ -678,7 +692,7 @@ class PhoneLockServer:
 
                     if parsed.path == "/api/breach":
                         reason = str(data.get("reason") or "Phone left StudyLock screen")
-                        parent._handle_breach(reason)
+                        parent._handle_breach(reason, browser=data.get("source") == "browser")
                         self._send_json(200, {"ok": True})
                         return
 
@@ -712,20 +726,15 @@ class PhoneLockServer:
         """Accept browser heartbeats without letting a hidden tab override an active APK."""
         now = time.time()
         with self._lock:
+            # Once the APK takes over, a background QR tab must neither trigger
+            # a false alarm nor conceal a stopped or removed companion.
+            if self._state["native_last_seen"]:
+                return
             self._state["paired"] = True
             self._state["last_seen"] = now
             if visible:
-                # Keep a breach latched until the Windows overlay observes and acknowledges it.
                 self._state["connected"] = True
             else:
-                native_alive = (
-                    bool(self._state.get("native_connected"))
-                    and now - float(self._state.get("native_last_seen") or 0.0) <= 8.0
-                )
-                if native_alive:
-                    # The browser page is expected to be hidden once the native APK opens.
-                    self._state["connected"] = True
-                    return
                 if not self._state["breached"]:
                     self._state["breach_count"] += 1
                 self._state["connected"] = False
@@ -749,8 +758,10 @@ class PhoneLockServer:
                 self._state["breached"] = True
                 self._state["breach_reason"] = "Phone left the StudyLock Android companion"
 
-    def _handle_breach(self, reason: str) -> None:
+    def _handle_breach(self, reason: str, *, browser: bool = False) -> None:
         with self._lock:
+            if browser and self._state["native_last_seen"]:
+                return
             if not self._state["paired"]:
                 return
             if not self._state["breached"]:
@@ -813,8 +824,12 @@ class PhoneLockServer:
                         self._state["breach_count"] += 1
                     self._state["connected"] = False
                     self._state["breached"] = True
-                    self._state["breach_reason"] = "Phone disconnected or Wi-Fi turned off"
+                    self._state["breach_reason"] = (
+                        "Android monitoring lost. Reopen StudyLock and check Wi-Fi"
+                        if self._state["native_last_seen"] else "Phone disconnected or Wi-Fi turned off"
+                    )
             return {
+                "native_active": bool(self._state["native_last_seen"] and self._state["native_connected"] and self._state["connected"]),
                 "paired": bool(self._state["paired"]),
                 "connected": bool(self._state["connected"]),
                 "breached": bool(self._state["breached"]),

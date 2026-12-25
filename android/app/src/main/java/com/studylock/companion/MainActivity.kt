@@ -27,24 +27,51 @@ import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+    private lateinit var familySwitch: android.widget.Switch
+    private lateinit var pairingCard: LinearLayout
     private lateinit var urlInput: EditText
     private lateinit var statusLine: TextView
     private var startButton: Button? = null
+    private lateinit var tools: LinearLayout
+    private var clockView: TextView? = null
+    private val timerTick = object : Runnable {
+        override fun run() {
+            val label = clockView ?: return
+            if (!focusPrefs().getBoolean("monitoring_active", false) || expireOfflineSession()) return
+            val clock = focusPrefs().clock()
+            val now = android.os.SystemClock.elapsedRealtime()
+            val online = clock.online(now)
+            val sec = (clock.remaining(now) + 999) / 1000
+            val time = String.format(java.util.Locale.ROOT, "%02d:%02d:%02d",
+                sec / 3600, (sec / 60) % 60, sec % 60)
+            val title = when {
+                CompanionService.running == null -> "Local timer · monitoring service unavailable"
+                clock.contact < 0 -> "Waiting for PC · backup timer"
+                !online -> "PC offline · phone timer"
+                clock.flow -> "Flowtime · offline limit"
+                else -> "PC connected · remaining"
+            }
+            label.text = "$title\n$time"
+            label.setTextColor(if (online) sage else gold)
+            tools.postDelayed(this, 1000L)
+        }
+    }
+    private var networkConsent: (() -> Unit)? = null
     private var pendingStart = false
+    private var checking = false
     private var endReceiverRegistered = false
     private val sessionEndedReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            getSharedPreferences("studylock", MODE_PRIVATE).edit()
-                .putBoolean("monitoring_active", false)
-                .putBoolean("pin_request_attempted", false)
-                .apply()
+            // Only the service can mark the paired session complete.
+            if (focusPrefs().getBoolean("monitoring_active", false)) return
+            tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1200L)
             runCatching { stopLockTask() }
             if (::statusLine.isInitialized) {
                 statusLine.text = "Focus session completed · phone monitoring stopped"
                 statusLine.setTextColor(sage)
             }
             startButton?.isEnabled = true
-            startButton?.text = "Start phone monitoring"
+            refreshStatus()
         }
     }
     private val bg = Color.rgb(10, 16, 13)
@@ -72,16 +99,24 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (focusPrefs().getBoolean("monitoring_active", false)) return
         setIntent(intent)
         handlePairIntent(intent)
         if (::urlInput.isInitialized) urlInput.setText(intent.data?.getQueryParameter("url") ?: urlInput.text.toString())
     }
 
+    override fun onPause() {
+        CompanionService.onStudyPause(this)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        CompanionService.onStudyResume(this)
         refreshStatus()
         val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
         if (prefs.getBoolean("monitoring_active", false) &&
+            prefs.getString("focus_mode", "") == StudyRules.PIN &&
             !prefs.getBoolean("pin_request_attempted", false)
         ) {
             requestScreenPinning()
@@ -90,16 +125,27 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        getSharedPreferences("studylock", MODE_PRIVATE).edit().putBoolean("app_visible", true).apply()
+        val prefs = focusPrefs()
+        if (!guardRequested() && adminEnabled()) releaseAdmin()
+        if (prefs.getBoolean("monitoring_active", false)) {
+            if (prefs.clock().expired(android.os.SystemClock.elapsedRealtime(), bootCounter())) {
+                finishPhoneSession()
+            } else if (CompanionService.running == null) {
+                runCatching { startForegroundService(Intent(this, CompanionService::class.java)) }
+                    .onFailure { Toast.makeText(this, "Monitoring unavailable. Check Android permissions.", Toast.LENGTH_LONG).show() }
+            }
+        }
         refreshStatus()
     }
 
+
     override fun onStop() {
-        getSharedPreferences("studylock", MODE_PRIVATE).edit().putBoolean("app_visible", false).apply()
+        tools.removeCallbacks(timerTick)
         super.onStop()
     }
 
     private fun handlePairIntent(source: Intent?) {
+        if (focusPrefs().getBoolean("monitoring_active", false)) return
         val uri = source?.data ?: return
         if (uri.scheme == "studylock" && uri.host == "pair") {
             val pairedUrl = uri.getQueryParameter("url")
@@ -176,10 +222,10 @@ class MainActivity : Activity() {
         })
         brandRow.addView(brandText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         body.addView(brandRow)
-        body.addView(label("Keep your promise.", 27f, textColor, true).apply { setPadding(0, dp(8), 0, dp(5)) })
-        body.addView(label("A quiet, persistent companion for your PC focus session.", 13f, muted).apply { setPadding(0, 0, 0, dp(18)) })
-
-        val connection = card(body, "Connect to your Windows session", "Scan the QR code on your PC, then tap “Open Android companion” in the browser page. The session token stays in the local Wi-Fi link.")
+        tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(tools)
+        val connection = card(body, "01   Pair with Windows", "Scan your PC’s QR code with your camera. Tap Open Android companion, or paste the link here.")
+        pairingCard = connection
         urlInput = EditText(this).apply {
             setSingleLine(true); textSize = 12f; setTextColor(textColor); setHintTextColor(muted)
             hint = "http://192.168.x.x:17891/?t=..."
@@ -190,7 +236,26 @@ class MainActivity : Activity() {
         startButton = actionButton("Start phone monitoring", sage) { startMonitoring() }
         connection.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
 
-        val access = card(body, "Monitoring permissions & background reliability", "Usage Access detects app switching. Notifications show when monitoring is active. Battery optimisation can delay or stop background work on some phones.")
+        val filters = card(body, "Adult site filter", "In Study Reader, Cloudflare Families checks domain names. Unknown sites stay closed.")
+        familySwitch = android.widget.Switch(this).apply {
+            text = "Block in Study Reader"
+            textSize = 16f
+            minHeight = dp(48)
+            setTextColor(textColor)
+            setOnCheckedChangeListener { _, checked ->
+                if (!focusPrefs().getBoolean("monitoring_active", false)) {
+                    focusPrefs().edit().putBoolean("family_filter", checked).apply()
+                }
+            }
+        }
+        filters.addView(familySwitch)
+        if (Build.VERSION.SDK_INT >= 28) {
+            filters.addView(actionButton("Set up for the whole phone  →", Color.rgb(39, 58, 44)) {
+                familyDnsSetup()
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+
+        val access = card(body, "Permissions", "Usage Access detects app switching. Notifications show when monitoring is active. Battery optimisation can delay or stop background work on some phones.")
         access.addView(actionButton("Open Usage Access settings", Color.rgb(39, 58, 44)) {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(6) })
@@ -205,18 +270,19 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
         access.addView(label("For best reliability, find StudyLock in the battery list and select Unrestricted / Don't optimise. Android and some manufacturers can still apply limits.", 10f, muted).apply { setPadding(0, dp(6), 0, 0) })
 
-        val alarm = card(body, "What happens during a focus block", "When you pick up the phone while its screen is off, or switch to another app, StudyLock reports the breach to your PC. The PC timer can pause while Android gives an escalating reminder.")
-        listOf(
-            "Motion sensing for pickup detection while the screen is off",
-            "App-switch monitoring through Android Usage Access",
-            "Voice reminders and strong vibration with increasing intensity",
-            "A persistent notification while the session is active",
-        ).forEach { item -> alarm.addView(label("•  $item", 12f, muted).apply { setPadding(0, dp(5), 0, dp(5)) }) }
-
+        val modes = card(body, "Choose how to focus")
+        for ((name, detail) in listOf(
+            "✓   Study list" to "Use essentials and selected apps. Filter short videos and reading sites.",
+            "▣   Pin screen" to "Stay in StudyLock. Confirm Android’s pin request.",
+            "◷   Alerts only" to "Keep reminders without blocking apps."
+        )) {
+            modes.addView(label(name, 15f, sage, true).apply { setPadding(0, dp(13), 0, dp(3)) })
+            modes.addView(label(detail, 13f, muted))
+        }
         statusLine = label("Not connected yet.", 12f, sage, true)
         statusLine.setPadding(0, dp(8), 0, dp(14))
         body.addView(statusLine)
-        body.addView(label("Monitoring ends automatically when the Windows focus session ends. StudyLock requests Android screen pinning as monitoring starts. On a personal phone, Android may show its own confirmation and the owner can still leave pinning or revoke permissions in system settings. Strong kiosk mode requires explicit device-owner provisioning.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
+        body.addView(label("If the PC disconnects, the phone keeps its own timer. Use the session password to end early. Only Pin mode asks for screen pinning. On a personal phone, Android may show its own confirmation and the owner can still leave pinning or revoke permissions in system settings. Strong kiosk mode requires explicit device-owner provisioning.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -242,10 +308,15 @@ class MainActivity : Activity() {
         if (!isBatteryOptimisationDisabled()) permissions.add("battery optimisation active")
         val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
         val monitoring = prefs.getBoolean("monitoring_active", false)
-        startButton?.isEnabled = !monitoring
-        startButton?.text = if (monitoring) "Monitoring active · ends with PC session" else "Start phone monitoring"
+        familySwitch.isEnabled = !monitoring
+        familySwitch.isChecked = prefs.getBoolean("family_filter", false)
+        pairingCard.visibility = if (monitoring) android.view.View.GONE else android.view.View.VISIBLE
+        showTools(monitoring)
+        urlInput.isEnabled = !monitoring
+        startButton?.isEnabled = !monitoring && !checking
+        startButton?.text = if (monitoring) "Monitoring active" else "02   Choose apps or pin screen"
         val prefix = if (monitoring) "Monitoring active" else if (permissions.isEmpty()) "Ready" else "Needs attention"
-        val pinInfo = if (isStrictLockTaskAllowed()) "Managed kiosk available" else "Android screen pinning (system-confirmed)"
+        val pinInfo = if (pinned()) "Screen pinned" else "Screen unpinned"
         val permissionText = permissions.joinToString(" · ").ifEmpty { "permissions ready" }
         statusLine.text = prefix + " · " + permissionText + " · " + pinInfo
         statusLine.setTextColor(if (permissions.isEmpty()) sage else gold)
@@ -287,21 +358,219 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 31)
             return
         }
+        if (checking || focusPrefs().getBoolean("monitoring_active", false)) return
+        checking = true
+        startButton?.isEnabled = false
+        startButton?.text = "Checking PC connection…"
+        val endpoint = uri.buildUpon().encodedPath("/api/state").clearQuery()
+            .appendQueryParameter("t", uri.getQueryParameter("t")).fragment(null).build().toString()
+        kotlin.concurrent.thread(name = "PairCheck") {
+            val result = checkPairing(endpoint)
+            runOnUiThread {
+                checking = false
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                refreshStatus()
+                fun current() = !focusPrefs().getBoolean("monitoring_active", false) &&
+                    urlInput.text.toString().trim() == url
+                fun proceed() {
+                    if (current()) chooseSession { verifier -> if (current()) beginSession(url, verifier) }
+                }
+                if (!hasWindowFocus() || !current()) return@runOnUiThread
+                when (result) {
+                    PairCheck.READY -> proceed()
+                    PairCheck.UNREACHABLE -> android.app.AlertDialog.Builder(this)
+                        .setTitle("PC unreachable")
+                        .setMessage("Check Wi-Fi and refresh the PC QR code. If you continue offline, the phone uses your backup timer until it connects.")
+                        .setNegativeButton("Go back", null)
+                        .setPositiveButton("Choose offline session") { _, _ -> proceed() }.show()
+                    else -> {
+                        focusPrefs().edit().remove("session_url").apply()
+                        urlInput.text.clear()
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle(if (result == PairCheck.EXPIRED) "Session expired" else "Invalid PC response")
+                            .setMessage("Monitoring has not started. In Windows, open Phone QR → Refresh QR and scan again.")
+                            .setPositiveButton("OK", null).show()
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun requestReaderNetwork(ready: () -> Unit) {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val busy = manager.allNetworks.any {
+            manager.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        if (busy) {
+            Toast.makeText(this, "Another VPN is active. Turn off the internet pause.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            val consent = android.net.VpnService.prepare(this)
+            if (consent == null) ready() else {
+                networkConsent = ready
+                startActivityForResult(consent, 54)
+            }
+        }.onFailure {
+            networkConsent = null
+            Toast.makeText(this, "Local VPN unavailable. Check your VPN settings.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 71) {
+            if (!guardRequested()) releaseAdmin()
+            if (!adminEnabled()) {
+                focusPrefs().edit().remove("request_admin").apply()
+                Toast.makeText(this, "Uninstall guard off. Your study timer continues.", Toast.LENGTH_LONG).show()
+            }
+            refreshStatus()
+            return
+        }
+        if (requestCode != 54) return
+        val ready = networkConsent
+        networkConsent = null
+        if (resultCode == RESULT_OK) ready?.invoke()
+        else Toast.makeText(this, "Network pause requires your permission.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun beginSession(url: String, verifier: String?) {
         val service = Intent(this, CompanionService::class.java).putExtra(CompanionService.EXTRA_URL, url)
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-        getSharedPreferences("studylock", MODE_PRIVATE).edit()
+        val prefs = focusPrefs()
+        if (prefs.getBoolean("monitoring_active", false)) return
+        if (prefs.getString("focus_mode", "") == StudyRules.LIST && verifier == null) return
+        val backup = OfflineClock.initial(android.os.SystemClock.elapsedRealtime(),
+            prefs.getInt("offline_minutes", 60), bootCounter())
+        prefs.edit().saveClock(backup).putString(SessionPassword.KEY, verifier)
+            .putString("session_id", java.util.UUID.randomUUID().toString())
             .putBoolean("monitoring_active", true)
             .putBoolean("pin_request_attempted", false)
             .apply()
-        startButton?.isEnabled = false
-        startButton?.text = "Monitoring active · ends with PC session"
-        statusLine.text = "Monitoring active · requesting screen pinning"
-        statusLine.setTextColor(sage)
-        requestScreenPinning()
-        Toast.makeText(this, "StudyLock monitoring started. Follow Android's screen-pinning prompt if shown.", Toast.LENGTH_LONG).show()
+        runCatching { startForegroundService(service) }.onFailure {
+            prefs.endSession()
+            releaseAdmin()
+            Toast.makeText(this, "Could not start monitoring. Please try again.", Toast.LENGTH_LONG).show()
+            refreshStatus()
+            return
+        }
+        refreshStatus()
+        tools.postDelayed({ if (!isDestroyed && !isFinishing) refreshStatus() }, 1000L)
+        if (guardRequested() && !adminEnabled()) {
+            if (askForAdmin()) return
+            Toast.makeText(this, "Uninstall guard unavailable. Monitoring continues.", Toast.LENGTH_LONG).show()
+        }
+        if (focusPrefs().getString("focus_mode", "") == StudyRules.PIN) requestScreenPinning()
+    }
+
+    private fun pinned() = getSystemService(android.app.ActivityManager::class.java)?.lockTaskModeState
+        ?.let { it != android.app.ActivityManager.LOCK_TASK_MODE_NONE } == true
+
+    private fun showTools(active: Boolean) {
+        tools.removeCallbacks(timerTick)
+        clockView = null
+        tools.removeAllViews()
+        if (!active) {
+            if (adminEnabled()) {
+                val notice = card(tools, "Device Admin still active",
+                    "Android may take a moment to deactivate it. You can also open Settings → Device admin apps.")
+                notice.addView(actionButton("Deactivate StudyLock", sage) {
+                    releaseAdmin()
+                    tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1000L)
+                })
+            }
+            return
+        }
+        val prefs = focusPrefs()
+        val mode = prefs.getString("focus_mode", "")
+        val title = when (mode) {
+            StudyRules.LIST -> if (FocusGuard.connected) "Study list · guard connected" else "Guard disconnected · check Accessibility"
+            StudyRules.PIN -> if (pinned()) "✓  Screen pinned" else "Screen not pinned · monitoring only"
+            else -> "Alerts only"
+        }
+        val access = if (mode == StudyRules.LIST) {
+            val net = if (!prefs.getBoolean("reader_only", false)) "App internet on"
+                else if (CompanionService.running?.networkPaused == true) if (prefs.getBoolean("pause_selected", false)) "Study apps offline" else "Unlisted apps offline"
+                else "Network pause inactive"
+            net + " · " + prefs.getStringSet("focus_apps", emptySet()).orEmpty().size + " apps allowed\n"
+        } else ""
+        val panel = card(tools, title, access + "Distraction attempts · " + prefs.getInt("interruptions", 0))
+        clockView = label("", 20f, sage, true).also { panel.addView(it) }
+        tools.post(timerTick)
+        fun add(caption: String, action: () -> Unit) {
+            panel.addView(actionButton(caption, Color.rgb(39, 58, 44), action),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        if (adminEnabled()) {
+            add("Uninstall guard on · turn off") {
+                releaseAdmin()
+                Toast.makeText(this, "Deactivation requested. Check Settings → Device admin apps if still active.", Toast.LENGTH_LONG).show()
+                tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1000L)
+            }
+        } else if (mode != StudyRules.ALERT) {
+            panel.addView(label("Uninstall guard off", 13f, muted))
+        }
+        if (mode == StudyRules.PIN && !pinned()) {
+            add("Retry screen pinning") {
+                prefs.edit().putBoolean("pin_request_attempted", false).apply()
+                requestScreenPinning()
+                tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1200L)
+            }
+            panel.addView(label("If no prompt appears, turn on App pinning in Android Settings.", 13f, gold))
+        }
+        if (mode == StudyRules.LIST) {
+            if (prefs.getBoolean("block_feeds", false)) panel.addView(
+                label(if (FeedGuard.connected) "✓  Reels and Shorts filter on" else "Short video filter disconnected", 14f, gold))
+            if (prefs.getBoolean("family_filter", false)) panel.addView(label("✓  Adult filter on in Reader", 14f, sage))
+        }
+        add("Park a thought on PC") {
+            val field = EditText(this).apply {
+                hint = "Remember this later"
+                filters = arrayOf(android.text.InputFilter.LengthFilter(500))
+            }
+            android.app.AlertDialog.Builder(this).setTitle("Send to paired PC over local Wi-Fi")
+                .setView(field).setNegativeButton("Cancel", null)
+                .setPositiveButton("Send") { _, _ ->
+                    val note = field.text.toString().trim()
+                    if (note.isNotEmpty()) CompanionService.running?.park(note) { ok ->
+                        Toast.makeText(this, if (ok) "Saved to Parking Lot" else "Delivery unconfirmed · check PC", Toast.LENGTH_LONG).show()
+                    }
+                }.show()
+        }
+        fun endEarly() {
+            finishPhoneSession()
+            runCatching { stopLockTask() }
+            refreshStatus()
+        }
+        val verifier = prefs.getString(SessionPassword.KEY, null)
+        if (verifier != null) {
+            add("Unlock with password") { passwordDialog(verifier) { endEarly() } }
+        } else {
+            val current = prefs.getString("session_id", null)
+            add("End phone monitoring") {
+                android.app.AlertDialog.Builder(this).setTitle("End phone monitoring?")
+                    .setMessage("Your Windows session may pause.")
+                    .setNegativeButton("Keep studying", null)
+                    .setPositiveButton("End monitoring") { _, _ ->
+                        if (prefs.getString("session_id", null) == current) endEarly()
+                    }.show()
+            }
+        }
+        if (mode != StudyRules.LIST) return
+        for (pkg in prefs.getStringSet("focus_apps", emptySet()).orEmpty().sorted()) {
+            val launch = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            val titleText = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)) }.getOrDefault(pkg)
+            add("Open · " + titleText) { runCatching { startActivity(launch) } }
+        }
+        for (site in prefs.getStringSet("focus_sites", emptySet()).orEmpty().sorted()) {
+            add("Read · " + site.take(65)) {
+                startActivity(Intent(this, StudyReader::class.java).putExtra("site", site))
+            }
+        }
     }
 
     override fun onDestroy() {
+        networkConsent = null
         if (endReceiverRegistered) runCatching { unregisterReceiver(sessionEndedReceiver) }
         super.onDestroy()
     }

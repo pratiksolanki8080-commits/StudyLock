@@ -4,13 +4,13 @@ Start on Windows and pair your Android phone if you want pickup reminders.
 
 ## What's New
 
-- **StudyLock Wrapped** adds a 12-week activity grid and weekly cards in Statistics. Your PNG stays on your PC until you share it.
-- **StudyLock Demo** in the Windows Start menu opens a sample dashboard. Real focus sessions are disabled there.
-- **Protection** now lets you skip hosts, DNS and proxy changes. A pre-session confirmation lists the active network options.
-- A 25-minute preset and numbered shortcuts put timer setup within reach. Press **Alt+1** to return home.
-- Spotify now has a second launch route for the Microsoft Store app. If nothing opens, click again.
-- Try Snake or a 30-second Aim Rush round during your final rest. The games close when the timer ends.
-- A required phone scan now has a 15-second confirmation before you can continue offline.
+- Set an exit password once per device. Change it with the current password in Windows Protection or Android Study list. Your app and website choices are remembered.
+- **Add YouTube in Brave** configures the Windows browser and video domains together. Other Brave windows share the same app permission.
+- Improved handling of streamed chat responses and Gemini service connections. Signed-in Gemini and Brave playback still need real-world verification.
+- After an interrupted session, choose recovery without a phone or resume and scan a fresh QR. A disconnected phone can continue on its local clock.
+- Optional Android **Uninstall guard** adds a Device Admin deactivation step. You can switch it off in StudyLock or Android Settings at any time.
+
+The installer passed a simulated process interruption test with network blocking off. A physical power cut and device-specific Android behaviour remain unverified.
 
 ## Signing status
 

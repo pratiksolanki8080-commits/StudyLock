@@ -16,6 +16,11 @@ val hasReleaseSigning =
         releaseKeyAlias.isNotBlank() &&
         releaseKeyPassword.isNotBlank()
 
+val logoAssets = tasks.register<Sync>("prepareStudyLockLogo") {
+    from(layout.projectDirectory.file("../../assets/studylock-logo.webp"))
+    into(layout.buildDirectory.dir("generated/studylock-logo"))
+}
+
 android {
     namespace = "com.studylock.companion"
     compileSdk = 35
@@ -33,8 +38,8 @@ android {
         applicationId = "com.studylock.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 11
+        versionName = "1.3.0"
     }
 
     signingConfigs {
@@ -49,8 +54,12 @@ android {
     }
 
     buildTypes {
+        configureEach {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
         getByName("release") {
-            isMinifyEnabled = false
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -60,7 +69,15 @@ android {
     sourceSets {
         getByName("main") {
             // Reuse the supplied full wordmark in the Android companion without cropping.
-            assets.srcDir("../../assets")
+            assets.srcDir(logoAssets)
         }
     }
+}
+
+tasks.named("preBuild").configure { dependsOn(logoAssets) }
+
+dependencies {
+    testImplementation("org.json:json:20240303")
+    implementation("org.jsoup:jsoup:1.18.3")
+    testImplementation("junit:junit:4.13.2")
 }
