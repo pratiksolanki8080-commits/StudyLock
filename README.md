@@ -21,9 +21,11 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 ## Download
 
-[![Windows installer](https://img.shields.io/badge/Windows-Install_StudyLock-315540?style=for-the-badge)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe)
-[![Standalone EXE](https://img.shields.io/badge/Windows-Run_EXE-526957?style=for-the-badge)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe)
-[![Android APK](https://img.shields.io/badge/Android-Get_APK-856024?style=for-the-badge)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)
+**[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
+
+**[Android APK · 1.3 preview 3 · 258 KB](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview3/StudyLock-Android.apk)** — Try the searchable app list, page rules, password to end early and optional adult-site filtering. [Filter setup](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview3/android/README.md#optional-adult-site-filtering) · [Checksum](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview3/SHA256SUMS.txt)
+
+This Android preview is debug-signed. If Android rejects the update, finish your session and note your settings before uninstalling the old version. Uninstalling clears app data.
 
 **Choose one Windows download.** The Android app is optional. [View the latest release](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest) or [download SHA-256 checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/SHA256SUMS.txt).
 
@@ -31,8 +33,8 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 |---|---|
 | [StudyLockSetup.exe](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · **Recommended** | Download the installer, approve the Windows prompt, then open StudyLock from Start. Includes recovery tools. |
 | [StudyLock.exe](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) | Download, run and approve the Windows prompt. This single file omits the separate emergency scripts. |
-| [StudyLock-Portable-Windows.zip](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Portable-Windows.zip) | Extract the ZIP, keep the recovery folder beside the EXE, then run StudyLock.exe. |
 | [StudyLock-Android.apk](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk) | Install on Android 8+, grant Usage Access and notifications, then [pair over Wi-Fi](#android-companion-apk). |
+| [StudyLock-Portable-Windows.zip](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Portable-Windows.zip) | Extract the ZIP, keep the recovery folder beside the EXE, then run StudyLock.exe. |
 
 The Windows installer and portable ZIP include Emergency Network Restore. Keep a copy available before turning on network filtering. Check the [release notes](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest) for signing details.
 
