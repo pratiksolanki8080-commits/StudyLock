@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preview:
-    if: github.event.before == '0543bcf4569cf8b18374643f6d9562024197d701' && github.event.head_commit.message == 'Publish checked Android preview 3'
+    if: github.event.before == '728522170f407fbc98bc4e873c96f3cad952a425' && github.event.head_commit.message == 'Publish checked Android preview 4'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -15,16 +15,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 51717553011
+          run-id: 51729062869
           name: StudyLock-Android-APK
       - name: Verify tested binary and create a separate pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          printf '%s  StudyLock-Android.apk\n' '1bcf86a05e0169148aba41d4d57f31973f5996f302f2a9badeba1c78e4114f7f' > SHA256SUMS.txt
+          printf '%s  StudyLock-Android.apk\n' '5dbdc3c63f3f852131f54487591a4ef4a27f7b322df889b5e24b5b6072886bf1' > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          gh release create android-1.3-preview3 StudyLock-Android.apk SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target '0543bcf4569cf8b18374643f6d9562024197d701' --prerelease --latest=false \
-            --title 'StudyLock Android 1.3 preview 3' \
-            --notes 'Android 8+ preview. Choose apps and exact pages, set an early-exit password and optionally filter adult domains in Study Reader. Android 9+ includes a Private DNS setup shortcut. Filtering can miss sites. The debug signature may differ from previous installs. Finish any session and save preferences before uninstalling an older build. Windows downloads remain on the stable release.'
+          gh release create android-1.3-preview4 StudyLock-Android.apk SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target '728522170f407fbc98bc4e873c96f3cad952a425' --prerelease --latest=false \
+            --title 'StudyLock Android 1.3 preview 4' \
+            --notes 'Android 8+ preview. Try the new app picker, fixed essentials, Gemini support and password-protected Pin mode. The optional Shorts and Reels service uses Accessibility screen access to detect player IDs locally. Detection depends on app version. Choosing Gemini allows Google Search too. The Reader adult filter is on the home screen. This is a debug-signed build. Finish your session and note your settings before removing an older preview if Android rejects the update. Windows downloads remain on the stable release.'
