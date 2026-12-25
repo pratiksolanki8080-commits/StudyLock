@@ -21,6 +21,7 @@ if __name__ == "__main__" and "--demo" in sys.argv and "--resume" not in sys.arg
     raise SystemExit(0)
 
 import time
+import math
 import tkinter as tk
 from tkinter import messagebox
 
@@ -46,6 +47,7 @@ from studylock.phone_lock import (
     PhoneLockServer,
 )
 from studylock.session import (
+    STATE_FILE,
     adjust_phone_pause_for_resume,
     apply_hosts_block,
     clear_parking_lot,
@@ -953,10 +955,21 @@ def main() -> None:
         return
 
     session = load_session()
+    if session is None and STATE_FILE.exists():
+        messagebox.showerror("Interrupted session", "StudyLock cannot read the saved session. "
+            "Run StudyLock Emergency Restore from Start before starting another session.")
+        return
     if session:
         try:
-            active = session.get("mode") == "flowtime" or float(session.get("end_unix") or 0) > time.time()
-        except (ValueError, TypeError):
+            # Check a copy so the real resume path applies and saves the pause once.
+            now = time.time()
+            adjusted = session.copy()
+            adjust_phone_pause_for_resume(adjusted, now)
+            end = float(adjusted.get("end_unix") or 0)
+            if not math.isfinite(end):
+                raise ValueError("Invalid end time")
+            active = adjusted.get("mode") == "flowtime" or end > now
+        except (ValueError, TypeError, OverflowError):
             messagebox.showerror("Interrupted session", "Invalid timer. Run StudyLock Emergency Restore from Start.")
             return
         if active:

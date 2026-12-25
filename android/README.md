@@ -143,3 +143,7 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`; the s
 - To test, try [Cloudflare's harmless test domain](https://nudity.testcategory.com/) and an ordinary approved article separately. For a reader-only test, leave Android DNS unchanged and add both addresses to the Study list. With filtering on, expect the filter message only for the test domain.
 
 [Cloudflare Families](https://developers.cloudflare.com/1.1.1.1/setup/android/) filters known adult and malware domains. It can miss new sites, misclassify domains or allow mixed-content platforms. Apps using their own DNS or VPN may bypass system DNS. Use exact pages and **Also pause selected study apps** for tighter study sessions. Neither filter inspects page content.
+
+### Reconnecting after a PC restart
+
+Before starting monitoring, the companion checks the pasted or scanned link with the PC. An expired link cannot start monitoring or request device admin. Open **Phone QR → Refresh QR** in the resumed Windows session and scan again. When Windows is unreachable, choose whether to use the offline timer. A running phone session keeps its own clock. End it with your session password or wait for expiry before starting a different session.

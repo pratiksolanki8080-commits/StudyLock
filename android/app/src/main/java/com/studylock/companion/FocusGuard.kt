@@ -63,7 +63,7 @@ class FocusGuard : AccessibilityService() {
 }
 
 internal fun android.content.SharedPreferences.endSession() {
-    edit().remove("deadline_ms").remove("contact_ms").remove("flow_clock").remove("clock_boot")
+    edit().remove("session_url").remove("deadline_ms").remove("contact_ms").remove("flow_clock").remove("clock_boot")
         .remove(SessionPassword.KEY).remove("session_id")
         .putBoolean("monitoring_active", false)
         .putBoolean("pin_request_attempted", false)

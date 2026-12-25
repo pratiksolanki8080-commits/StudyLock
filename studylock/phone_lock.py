@@ -122,7 +122,7 @@ def make_qr_matrix(data: str) -> list[list[bool]] | None:
             version=None,
             error_correction=qrcode.constants.ERROR_CORRECT_M,
             box_size=1,
-            border=2,
+            border=4,
         )
         qr.add_data(data)
         qr.make(fit=True)
@@ -643,12 +643,14 @@ class PhoneLockServer:
                     if parsed.path in ("/", "/index.html"):
                         if not self._check_token():
                             self.send_response(403)
+                            self.send_header("Content-Type", "text/plain; charset=utf-8")
+                            self.send_header("Cache-Control", "no-store")
                             self.end_headers()
                             self.wfile.write(
-                            b"This pairing link has expired. Close this tab. On the PC, reopen "
-                            b"StudyLock, click Phone QR and scan the code now displayed. "
-                            b"If the desktop is stuck, use StudyLock Emergency Restore from Start."
-                        )
+                                b"This pairing link has expired. Close this tab. On the PC, reopen "
+                                b"StudyLock, click Phone QR and scan the code now displayed. "
+                                b"If the desktop is stuck, use StudyLock Emergency Restore from Start."
+                            )
                             return
                         raw = _MOBILE_HTML.encode("utf-8")
                         self.send_response(200)

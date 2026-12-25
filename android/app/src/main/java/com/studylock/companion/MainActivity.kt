@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     }
     private var networkConsent: (() -> Unit)? = null
     private var pendingStart = false
+    private var checking = false
     private var endReceiverRegistered = false
     private val sessionEndedReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -312,7 +313,7 @@ class MainActivity : Activity() {
         pairingCard.visibility = if (monitoring) android.view.View.GONE else android.view.View.VISIBLE
         showTools(monitoring)
         urlInput.isEnabled = !monitoring
-        startButton?.isEnabled = !monitoring
+        startButton?.isEnabled = !monitoring && !checking
         startButton?.text = if (monitoring) "Monitoring active" else "02   Choose apps or pin screen"
         val prefix = if (monitoring) "Monitoring active" else if (permissions.isEmpty()) "Ready" else "Needs attention"
         val pinInfo = if (pinned()) "Screen pinned" else "Screen unpinned"
@@ -357,7 +358,42 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 31)
             return
         }
-        chooseSession { verifier -> beginSession(url, verifier) }
+        if (checking || focusPrefs().getBoolean("monitoring_active", false)) return
+        checking = true
+        startButton?.isEnabled = false
+        startButton?.text = "Checking PC connection…"
+        val endpoint = uri.buildUpon().encodedPath("/api/state").clearQuery()
+            .appendQueryParameter("t", uri.getQueryParameter("t")).fragment(null).build().toString()
+        kotlin.concurrent.thread(name = "PairCheck") {
+            val result = checkPairing(endpoint)
+            runOnUiThread {
+                checking = false
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                refreshStatus()
+                fun current() = !focusPrefs().getBoolean("monitoring_active", false) &&
+                    urlInput.text.toString().trim() == url
+                fun proceed() {
+                    if (current()) chooseSession { verifier -> if (current()) beginSession(url, verifier) }
+                }
+                if (!hasWindowFocus() || !current()) return@runOnUiThread
+                when (result) {
+                    PairCheck.READY -> proceed()
+                    PairCheck.UNREACHABLE -> android.app.AlertDialog.Builder(this)
+                        .setTitle("PC unreachable")
+                        .setMessage("Check Wi-Fi and refresh the PC QR code. If you continue offline, the phone uses your backup timer until it connects.")
+                        .setNegativeButton("Go back", null)
+                        .setPositiveButton("Choose offline session") { _, _ -> proceed() }.show()
+                    else -> {
+                        focusPrefs().edit().remove("session_url").apply()
+                        urlInput.text.clear()
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle(if (result == PairCheck.EXPIRED) "Session expired" else "Invalid PC response")
+                            .setMessage("Monitoring has not started. In Windows, open Phone QR → Refresh QR and scan again.")
+                            .setPositiveButton("OK", null).show()
+                    }
+                }
+            }
+        }
     }
 
     internal fun requestReaderNetwork(ready: () -> Unit) {

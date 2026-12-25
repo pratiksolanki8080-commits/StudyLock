@@ -61,3 +61,26 @@ class ResumePreviewTests(unittest.TestCase):
         self.assertEqual(receiver.find("meta-data").get(key+"resource"), "@xml/session_admin")
         policy = ET.parse(base / "res/xml/session_admin.xml")
         self.assertEqual(list(policy.find("uses-policies")), [])
+
+    def test_paused_session_past_original_deadline_still_offers_recovery(self):
+        session = dict(end_unix=120, phone_timer_paused=True, phone_timer_saved_at=100)
+        with patch.object(instance, "claim", return_value=True), patch.object(app.time, "time", return_value=900), \
+             patch.object(app, "load_session", return_value=session), patch.object(app, "unlock_cleanup") as cleanup, \
+             patch.object(app.messagebox, "askyesno", return_value=False) as prompt, patch.object(app, "start_lock_session") as start:
+            app.main()
+            prompt.assert_called_once()
+            start.assert_called_once_with(session)
+            self.assertEqual(session["end_unix"], 120)
+            self.assertTrue(session["phone_timer_paused"])
+            cleanup.assert_not_called()
+
+    def test_damaged_state_never_starts_or_overwrites_a_session(self):
+        for saved in (None, {"end_unix": "nan"}, {"end_unix": "inf"}):
+            with patch.object(instance, "claim", return_value=True), patch.object(app, "load_session", return_value=saved), \
+                 patch.object(app, "STATE_FILE") as path, patch.object(app.messagebox, "showerror") as error, \
+                 patch.object(app, "unlock_cleanup") as cleanup, patch.object(app, "start_lock_session") as start:
+                path.exists.return_value = True
+                app.main()
+                error.assert_called_once()
+                cleanup.assert_not_called()
+                start.assert_not_called()

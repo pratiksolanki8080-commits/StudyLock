@@ -520,6 +520,7 @@ class StudyOverlay:
         tk.Label(
             url_row,
             text=self.phone_lock.url,
+            wraplength=300,
             font=("Consolas", 9),
             fg=FG,
             bg=INPUT,
@@ -635,7 +636,7 @@ class StudyOverlay:
                 close_card(offline)
 
             skip = tk.Button(
-                btn_row,
+                frame,
                 text="Can't pair? Study offline",
                 command=request_skip,
                 bg=INPUT,
@@ -645,7 +646,7 @@ class StudyOverlay:
                 pady=8,
                 font=("Segoe UI", 9),
             )
-            skip.pack(side="left", padx=6)
+            skip.pack(pady=(6, 0))
 
     def _on_space(self, event) -> None:
         if isinstance(event.widget, (tk.Entry, tk.Text)):

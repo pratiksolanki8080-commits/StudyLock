@@ -66,6 +66,9 @@ jobs:
       - name: Exercise demo and desktop navigation
         run: python tools/smoke_dashboard.py
 
+      - name: Check interrupted pairing and focus window recovery
+        run: python tools/smoke_interrupted.py
+
       - name: Capture preview artifacts with sample data
         if: github.ref == 'refs/heads/review/studylock-1.2'
         continue-on-error: true
