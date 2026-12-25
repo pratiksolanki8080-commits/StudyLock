@@ -199,6 +199,10 @@ StudyLock aims to create meaningful friction and enforce the rules it can contro
 
 ## Recovery and safety
 
+**Recovery changes under review** · The older downloads above do not include these changes. In the review build, reopening an interrupted session offers **Yes** to end it and attempt network recovery without a phone, or **No** to resume. If you resume, open **Phone QR → Refresh QR** and scan the current code. A link from before the restart will expire. Use Emergency Restore if the window is inaccessible.
+
+The review build flushes new recovery records to disk before applying the corresponding restrictions. It refuses to re-enable its local proxy if the original proxy backup is missing or invalid. The Windows installer test simulates a process crash with network blocking off. It does not verify recovery from physical power loss.
+
 Use the normal end-session flow whenever possible. StudyLock saves proxy and DNS backups under:
 
 `%LOCALAPPDATA%\StudyLock`

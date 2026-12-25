@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from studylock.process_utils import hidden_subprocess_kwargs
+from studylock.recovery_files import write_record
 
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "StudyLock"
 DNS_BACKUP = STATE_DIR / "dns_backup.json"
@@ -119,21 +120,24 @@ def _capture_adapter_dns(name: str) -> dict:
     return {"mode": "unknown", "servers": []}
 
 
+def _proxy_record() -> dict | None:
+    try:
+        data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
+        if (isinstance(data, dict)
+                and type(data.get("ProxyEnable")) is int and data["ProxyEnable"] in (0, 1)
+                and isinstance(data.get("ProxyServer"), str)
+                and isinstance(data.get("ProxyOverride"), str)):
+            return data
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
 def snapshot_proxy() -> bool:
     """Save the current proxy settings, refusing to invent defaults after a registry error."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-
     if PROXY_BACKUP.exists():
-        try:
-            data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
-            return (
-                isinstance(data, dict)
-                and type(data.get("ProxyEnable")) is int and data["ProxyEnable"] in (0, 1)
-                and isinstance(data.get("ProxyServer"), str)
-                and isinstance(data.get("ProxyOverride"), str)
-            )
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            return False
+        return _proxy_record() is not None
 
     try:
         import winreg
@@ -164,16 +168,15 @@ def snapshot_proxy() -> bool:
         if enabled not in (0, 1):
             return False
 
-        PROXY_BACKUP.write_text(
-            json.dumps(
+        write_record(
+            PROXY_BACKUP, json.dumps(
                 {
                     "ProxyEnable": enabled,
                     "ProxyServer": server,
                     "ProxyOverride": override,
                 },
                 indent=2,
-            ),
-            encoding="utf-8",
+            ).encode("utf-8"),
         )
         return True
     except Exception:
@@ -183,23 +186,12 @@ def snapshot_proxy() -> bool:
 
 def restore_proxy_from_snapshot() -> None:
     """Restore the user's proxy only when StudyLock has a valid pre-session snapshot."""
-    if not PROXY_BACKUP.exists():
+    data = _proxy_record()
+    if data is None:
         return
-
-    try:
-        data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return
-        enabled = data["ProxyEnable"]
-        server = data["ProxyServer"]
-        override = data["ProxyOverride"]
-        if type(enabled) is not int or not isinstance(server, str) or not isinstance(override, str):
-            return
-        if enabled not in (0, 1):
-            return
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
-        # A corrupt snapshot is not permission to overwrite unknown user settings.
-        return
+    enabled = data["ProxyEnable"]
+    server = data["ProxyServer"]
+    override = data["ProxyOverride"]
 
     try:
         import winreg
@@ -300,7 +292,7 @@ def apply_family_dns() -> tuple[bool, str]:
             "family_dns": list(FAMILY_DNS),
         }
         try:
-            DNS_BACKUP.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+            write_record(DNS_BACKUP, json.dumps(snapshot, indent=2).encode("utf-8"))
         except OSError as exc:
             return False, f"Could not save DNS backup; network settings were not changed: {exc}"
 
@@ -404,6 +396,8 @@ def set_system_proxy(
     try:
         import winreg
 
+        if enable and not snapshot and _proxy_record() is None:
+            return False, "Cannot repair the proxy without the original StudyLock backup."
         if enable and snapshot and not snapshot_proxy():
             return False, "Could not safely save your existing proxy settings; proxy was not changed."
         key = winreg.OpenKey(
