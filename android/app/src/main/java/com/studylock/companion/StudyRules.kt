@@ -60,7 +60,7 @@ object StudyRules {
         pkg.isNotBlank() && pkg != own && pkg != home && pkg != "com.android.settings" && !essential
 
     fun accepted(pkg: String, chosen: Set<String>, essential: Boolean) =
-        pkg.isNotBlank() && (essential || pkg in chosen)
+        pkg.isNotBlank() && (essential || PhonePolicy.allows(pkg, chosen))
 
     fun redirect(active: Boolean, mode: String?, launchable: Boolean, accepted: Boolean) =
         active && mode == LIST && launchable && !accepted

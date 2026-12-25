@@ -27,6 +27,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+    private lateinit var pairingCard: LinearLayout
     private lateinit var urlInput: EditText
     private lateinit var statusLine: TextView
     private var startButton: Button? = null
@@ -179,10 +180,10 @@ class MainActivity : Activity() {
         })
         brandRow.addView(brandText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         body.addView(brandRow)
-        body.addView(label("Keep your promise.", 27f, textColor, true).apply { setPadding(0, dp(8), 0, dp(5)) })
-        body.addView(label("A quiet, persistent companion for your PC focus session.", 13f, muted).apply { setPadding(0, 0, 0, dp(18)) })
-
-        val connection = card(body, "Connect to your Windows session", "Scan the QR code on your PC, then tap “Open Android companion” in the browser page. The session token stays in the local Wi-Fi link.")
+        tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(tools)
+        val connection = card(body, "01   Pair with Windows", "Scan your PC’s QR code with your camera. Tap Open Android companion, or paste the link here.")
+        pairingCard = connection
         urlInput = EditText(this).apply {
             setSingleLine(true); textSize = 12f; setTextColor(textColor); setHintTextColor(muted)
             hint = "http://192.168.x.x:17891/?t=..."
@@ -192,9 +193,6 @@ class MainActivity : Activity() {
         connection.addView(urlInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         startButton = actionButton("Start phone monitoring", sage) { startMonitoring() }
         connection.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
-
-        tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(tools)
 
         if (Build.VERSION.SDK_INT >= 28) {
             body.addView(actionButton("Block adult sites · Private DNS setup", Color.rgb(39, 58, 44)) {
@@ -217,14 +215,15 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
         access.addView(label("For best reliability, find StudyLock in the battery list and select Unrestricted / Don't optimise. Android and some manufacturers can still apply limits.", 10f, muted).apply { setPadding(0, dp(6), 0, 0) })
 
-        val alarm = card(body, "What happens during a focus block", "Depending on your mode, screen-off motion and unapproved apps can trigger alerts. The PC timer can pause while Android gives an escalating reminder.")
-        listOf(
-            "Motion sensing for pickup detection while the screen is off",
-            "App-switch monitoring through Android Usage Access",
-            "Voice reminders and strong vibration with increasing intensity",
-            "A persistent notification while the session is active",
-        ).forEach { item -> alarm.addView(label("•  $item", 12f, muted).apply { setPadding(0, dp(5), 0, dp(5)) }) }
-
+        val modes = card(body, "Choose how to focus")
+        for ((name, detail) in listOf(
+            "✓   Study list" to "Use essentials and selected apps. Filter short videos and reading sites.",
+            "▣   Pin screen" to "Stay in StudyLock. Confirm Android’s pin request.",
+            "◷   Alerts only" to "Keep reminders without blocking apps."
+        )) {
+            modes.addView(label(name, 15f, sage, true).apply { setPadding(0, dp(13), 0, dp(3)) })
+            modes.addView(label(detail, 13f, muted))
+        }
         statusLine = label("Not connected yet.", 12f, sage, true)
         statusLine.setPadding(0, dp(8), 0, dp(14))
         body.addView(statusLine)
@@ -254,10 +253,11 @@ class MainActivity : Activity() {
         if (!isBatteryOptimisationDisabled()) permissions.add("battery optimisation active")
         val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
         val monitoring = prefs.getBoolean("monitoring_active", false)
+        pairingCard.visibility = if (monitoring) android.view.View.GONE else android.view.View.VISIBLE
         showTools(monitoring)
         urlInput.isEnabled = !monitoring
         startButton?.isEnabled = !monitoring
-        startButton?.text = if (monitoring) "Monitoring active" else "Choose apps & start"
+        startButton?.text = if (monitoring) "Monitoring active" else "02   Choose apps or pin screen"
         val prefix = if (monitoring) "Monitoring active" else if (permissions.isEmpty()) "Ready" else "Needs attention"
         val pinInfo = "Pinning is optional"
         val permissionText = permissions.joinToString(" · ").ifEmpty { "permissions ready" }
@@ -310,7 +310,7 @@ class MainActivity : Activity() {
             manager.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
         }
         if (busy) {
-            Toast.makeText(this, "Another VPN is active. Leave Only Study Reader online off.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Another VPN is active. Turn off the internet pause.", Toast.LENGTH_LONG).show()
             return
         }
         runCatching {
@@ -355,6 +355,9 @@ class MainActivity : Activity() {
         if (focusPrefs().getString("focus_mode", "") == StudyRules.PIN) requestScreenPinning()
     }
 
+    private fun pinned() = getSystemService(android.app.ActivityManager::class.java)?.lockTaskModeState
+        ?.let { it != android.app.ActivityManager.LOCK_TASK_MODE_NONE } == true
+
     private fun showTools(active: Boolean) {
         tools.removeAllViews()
         if (!active) return
@@ -362,12 +365,12 @@ class MainActivity : Activity() {
         val mode = prefs.getString("focus_mode", "")
         val title = when (mode) {
             StudyRules.LIST -> if (FocusGuard.connected) "Study list · guard connected" else "Guard disconnected · check Accessibility"
-            StudyRules.PIN -> "Screen pinning requested"
+            StudyRules.PIN -> if (pinned()) "✓  Screen pinned" else "Screen not pinned · monitoring only"
             else -> "Alerts only"
         }
         val access = if (mode == StudyRules.LIST) {
             val net = if (!prefs.getBoolean("reader_only", false)) "App internet on"
-                else if (CompanionService.running?.networkPaused == true) "App internet paused"
+                else if (CompanionService.running?.networkPaused == true) if (prefs.getBoolean("pause_selected", false)) "Study apps offline" else "Unlisted apps offline"
                 else "Network pause inactive"
             net + " · " + prefs.getStringSet("focus_apps", emptySet()).orEmpty().size + " apps allowed\n"
         } else ""
@@ -375,6 +378,19 @@ class MainActivity : Activity() {
         fun add(caption: String, action: () -> Unit) {
             panel.addView(actionButton(caption, Color.rgb(39, 58, 44), action),
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        if (mode == StudyRules.PIN && !pinned()) {
+            add("Retry screen pinning") {
+                prefs.edit().putBoolean("pin_request_attempted", false).apply()
+                requestScreenPinning()
+                tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1200L)
+            }
+            panel.addView(label("If no prompt appears, turn on App pinning in Android Settings.", 13f, gold))
+        }
+        if (mode == StudyRules.LIST) {
+            if (prefs.getBoolean("block_feeds", false)) panel.addView(
+                label(if (FeedGuard.connected) "✓  Reels and Shorts filter on" else "Short video filter disconnected", 14f, gold))
+            if (prefs.getBoolean("family_filter", false)) panel.addView(label("✓  Adult filter on in Reader", 14f, sage))
         }
         add("Park a thought on PC") {
             val field = EditText(this).apply {

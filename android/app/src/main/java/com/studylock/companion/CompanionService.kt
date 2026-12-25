@@ -62,13 +62,16 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         runCatching {
             check(VpnService.prepare(this) == null)
             val home = homePackage()
+            val strict = focusPrefs().getBoolean("pause_selected", false)
+            val fixed = focusPrefs().getStringSet("session_essentials", emptySet()).orEmpty()
             val apps = packageManager.queryIntentActivities(
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
             ).map { it.activityInfo.packageName }.distinct().filter {
-                StudyRules.pauseNetwork(it, packageName, home, isSystemPackage(it))
+                StudyRules.pauseNetwork(it, packageName, home,
+                    it in fixed || isSystemPackage(it) || (!strict && accepts(it)))
             }
             check(apps.isNotEmpty())
-            val builder = Builder().setSession("StudyLock · apps offline")
+            val builder = Builder().setSession("StudyLock · unlisted apps offline")
                 .addAddress("192.0.2.1", 32).addRoute("0.0.0.0", 0)
                 .addAddress("2001:db8::1", 128).addRoute("::", 0)
             apps.forEach { builder.addAllowedApplication(it) }

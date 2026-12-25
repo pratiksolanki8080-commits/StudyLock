@@ -18,7 +18,7 @@ class StudyReader : Activity() {
     private var family = false
     private var exact = false
     private var session: String? = null
-    private fun permits(uri: URI) = StudyRules.permits(uri, sites, blocked, exact)
+    private fun permits(uri: URI) = !(focusPrefs().getBoolean("block_feeds", false) && PhonePolicy.isFeed(uri)) && StudyRules.permits(uri, sites, blocked, exact)
     private val history = mutableListOf<URI>()
     private var generation = 0
 

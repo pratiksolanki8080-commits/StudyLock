@@ -1,3 +1,4 @@
 <resources>
     <string name="guard_disclosure">During a study list session, StudyLock checks app package names and returns Home for unapproved apps. It does not read screen contents. You can turn this off in Settings.</string>
+    <string name="feed_disclosure">Optional Shorts and Reels filter. During selected study sessions this service uses screen access to check visible player IDs in YouTube and Instagram and go back. No messages or images are read, saved or sent. Disable in Accessibility anytime.</string>
 </resources>

@@ -13,6 +13,8 @@
         tools:ignore="ProtectedPermissions" />
 
     <queries>
+        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>
+        <intent><action android:name="android.intent.action.SHOW_ALARMS"/></intent>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
@@ -54,6 +56,11 @@
         </activity>
 
         <activity android:name=".StudyReader" android:exported="false"/>
+        <service android:name=".FeedGuard" android:label="StudyLock · Shorts and Reels"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/feed_guard"/>
+        </service>
         <service android:name=".FocusGuard" android:label="StudyLock app guard"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
             <intent-filter>
