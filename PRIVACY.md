@@ -27,3 +27,5 @@ Saving a card in Statistics creates a PNG at the location you choose. The image 
 End your session and confirm normal connectivity first. If recovery is incomplete, keep the data folder and run Emergency Restore. Once recovery has succeeded and StudyLock has closed, you can remove local history, recall notes and preferences. Separately delete any exported cards. Clear the Android app's storage or uninstall it to remove its local state.
 
 When reporting a bug, leave out backup files, QR codes, passwords, network addresses and personal notes.
+
+The optional Study Reader adult-site filter sends approved hostnames (including redirect hosts) to Cloudflare Families over HTTPS before loading pages. Cloudflare sees your IP address and the queried domains. This check excludes paths, search terms and pairing tokens. Turn it off in the next Study list setup. The separate Android Private DNS shortcut copies the provider name only when tapped. Saving that setting routes system DNS queries to Cloudflare even after StudyLock closes. Restore your previous Android setting to undo it.

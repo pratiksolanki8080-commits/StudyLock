@@ -118,10 +118,11 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> screenOff = true
+                Intent.ACTION_SCREEN_OFF -> { screenOff = true; refreshMotion() }
                 Intent.ACTION_SCREEN_ON -> {
                     val recentPickup = System.currentTimeMillis() - lastMotionAt < 2600L
                     screenOff = false
+                    refreshMotion()
                     if (recentPickup && pickupEnabled()) {
                         setReturnRequired(true)
                         triggerAlarm()
@@ -135,7 +136,6 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        tts = TextToSpeech(this, this)
         vibration = if (Build.VERSION.SDK_INT >= 31) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
         } else {
@@ -157,9 +157,20 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         screenOff = !power.isInteractive
         returnRequired = getSharedPreferences("studylock", MODE_PRIVATE)
             .getBoolean("return_required", false)
+    }
+
+    private var listening = false
+    private fun refreshMotion() {
+        val needed = running === this && screenOff && pickupEnabled()
+        if (listening == needed) return
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        if (!needed) {
+            sensors.unregisterListener(this)
+            listening = false
+            return
+        }
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-            sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            listening = sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
     }
 
@@ -187,6 +198,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
             startForeground(NOTIFICATION_ID, notification)
         }
         running = this
+        refreshMotion()
         startNetworkPause()
         if (!loopStarted) {
             loopStarted = true
@@ -247,7 +259,9 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
                 try {
                     val state = getJson("/api/state")
                     if (state != null) {
+                        val oldPickup = pickupEnabled()
                         currentConfig = state.optJSONObject("android_companion") ?: JSONObject()
+                        if (oldPickup != pickupEnabled()) handler.post { refreshMotion() }
                         if (state.optBoolean("ended", false) || !currentConfig.optBoolean("enabled", true)) {
                             handler.post {
                                 if (running === this@CompanionService) {
@@ -449,20 +463,8 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         override fun run() {
             if (!alarmActive) return
             val seconds = currentConfig.optInt("repeat_seconds", 5).coerceIn(3, 30)
-            val volume = when (alarmStep) {
-                0 -> 0.36f
-                1 -> 0.52f
-                2 -> 0.68f
-                else -> 0.88f
-            }
-            val phraseOne = currentConfig.optString("phrase_one", "Return to StudyLock.").ifBlank { "Return to StudyLock." }
-            val phraseTwo = currentConfig.optString("phrase_two", "Your focus session is still running. Return to StudyLock.")
-                .ifBlank { "Your focus session is still running. Return to StudyLock." }
-            if (enabled("voice_alarm", true) && ttsReady) {
-                val phrase = if (alarmStep % 2 == 0) phraseOne else phraseTwo
-                val args = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
-                tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, args, "studylock-" + alarmStep)
-            }
+            if (enabled("voice_alarm", true) && tts == null) tts = TextToSpeech(this@CompanionService, this@CompanionService)
+            speakReminder(alarmStep)
             if (enabled("vibration_alarm", true)) {
                 val amplitude = (90 + alarmStep * 45).coerceAtMost(255)
                 if (Build.VERSION.SDK_INT >= 26) vibration?.vibrate(VibrationEffect.createOneShot(950L, amplitude))
@@ -476,7 +478,25 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         }
     }
 
+    private fun speakReminder(step: Int) {
+        val volume = when (step) {
+            0 -> 0.36f
+            1 -> 0.52f
+            2 -> 0.68f
+            else -> 0.88f
+        }
+        val phraseOne = currentConfig.optString("phrase_one", "Return to StudyLock.").ifBlank { "Return to StudyLock." }
+        val phraseTwo = currentConfig.optString("phrase_two", "Your focus session is still running. Return to StudyLock.")
+            .ifBlank { "Your focus session is still running. Return to StudyLock." }
+        if (enabled("voice_alarm", true) && ttsReady) {
+            val phrase = if (step % 2 == 0) phraseOne else phraseTwo
+            val args = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
+            tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, args, "studylock-" + step)
+        }
+    }
+
     private fun stopAlarm() {
+        if (!alarmActive) return
         alarmActive = false
         handler.removeCallbacks(alarmRunnable)
         runCatching { vibration?.cancel() }
@@ -528,9 +548,11 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
+        handler.post {
+            if (status != TextToSpeech.SUCCESS || running !== this) return@post
             ttsReady = true
             tts?.language = Locale.getDefault()
+            if (alarmActive) speakReminder(0)
         }
     }
 

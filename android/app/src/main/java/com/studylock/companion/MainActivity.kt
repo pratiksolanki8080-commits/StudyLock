@@ -196,6 +196,12 @@ class MainActivity : Activity() {
         tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(tools)
 
+        if (Build.VERSION.SDK_INT >= 28) {
+            body.addView(actionButton("Block adult sites · Private DNS setup", Color.rgb(39, 58, 44)) {
+                familyDnsSetup()
+            })
+        }
+
         val access = card(body, "Monitoring permissions & background reliability", "Usage Access detects app switching. Notifications show when monitoring is active. Battery optimisation can delay or stop background work on some phones.")
         access.addView(actionButton("Open Usage Access settings", Color.rgb(39, 58, 44)) {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))

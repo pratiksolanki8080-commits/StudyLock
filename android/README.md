@@ -108,3 +108,11 @@ gradle --no-daemon :app:assembleRelease
 ```
 
 The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`; the signed release APK is generated at `app/build/outputs/apk/release/app-release.apk`.
+
+## Optional adult-site filtering
+
+- **Study list → Block adult sites in Study Reader** (Android 8+). Only approved hosts are checked. Each navigation checks the host and new redirect hosts with Cloudflare Families, including sites you explicitly allowed. If verification fails, the reader keeps the page closed. There is no background scanning or downloaded domain database.
+- **Block adult sites · Private DNS setup** (Android 9+). Note your previous setting, tap **Copy & open settings**, search for **Private DNS**, select provider hostname, paste `family.cloudflare-dns.com` and save. This remains active beyond a session. Restore the old setting if connectivity fails or to disable it.
+- To test, try [Cloudflare's harmless test domain](https://nudity.testcategory.com/) and an ordinary approved article separately. For a reader-only test, leave Android DNS unchanged and add both addresses to the Study list. With filtering on, expect the filter message only for the test domain.
+
+[Cloudflare Families](https://developers.cloudflare.com/1.1.1.1/setup/android/) filters known adult and malware domains. It can miss new sites, misclassify domains or allow mixed-content platforms. Apps using their own DNS or VPN may bypass system DNS. Use exact pages and **Only Study Reader online** for tighter study sessions. Neither filter inspects page content.

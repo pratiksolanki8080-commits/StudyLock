@@ -15,6 +15,7 @@ class StudyReader : Activity() {
     private lateinit var body: LinearLayout
     private lateinit var sites: Set<String>
     private lateinit var blocked: Set<String>
+    private var family = false
     private var exact = false
     private var session: String? = null
     private fun permits(uri: URI) = StudyRules.permits(uri, sites, blocked, exact)
@@ -28,6 +29,7 @@ class StudyReader : Activity() {
         super.onCreate(state)
         sites = focusPrefs().getStringSet("focus_sites", emptySet()).orEmpty().toSet()
         blocked = focusPrefs().getStringSet("blocked_pages", emptySet()).orEmpty().toSet()
+        family = focusPrefs().getBoolean("family_filter", false)
         exact = focusPrefs().getBoolean("exact_pages", false)
         session = focusPrefs().getString("session_id", null)
         val pad = (20 * resources.displayMetrics.density).toInt()
@@ -67,8 +69,13 @@ class StudyReader : Activity() {
 
     private fun fetch(start: URI): Pair<URI, org.jsoup.nodes.Document> {
         var target = start
+        val checked = mutableSetOf<String>()
         repeat(6) {
             require(permits(target) && active())
+            if (family && checked.add(target.host.lowercase())) {
+                FamilyFilter.check(target.host)
+                require(active())
+            }
             val conn = target.toURL().openConnection() as HttpsURLConnection
             try {
                 conn.instanceFollowRedirects = false
@@ -79,8 +86,11 @@ class StudyReader : Activity() {
                     301, 302, 303, 307, 308 -> target = target.resolve(requireNotNull(conn.getHeaderField("Location")))
                     200 -> {
                         require(conn.contentType?.substringBefore(';')?.trim()?.equals("text/html", true) == true)
+                        require(conn.contentLengthLong <= 3_000_000)
                         val bytes = conn.inputStream.use { input ->
-                            val buffer = java.io.ByteArrayOutputStream()
+                            val buffer = object : java.io.ByteArrayOutputStream() {
+                                fun stream() = java.io.ByteArrayInputStream(buf, 0, count)
+                            }
                             val chunk = ByteArray(8192)
                             while (true) {
                                 val n = input.read(chunk)
@@ -88,9 +98,9 @@ class StudyReader : Activity() {
                                 require(buffer.size() + n <= 3_000_000)
                                 buffer.write(chunk, 0, n)
                             }
-                            buffer.toByteArray()
+                            buffer.stream()
                         }
-                        return target to Jsoup.parse(bytes.inputStream(), null, target.toString())
+                        return target to Jsoup.parse(bytes, null, target.toString())
                     }
                     else -> error("Page unavailable")
                 }
@@ -102,6 +112,7 @@ class StudyReader : Activity() {
     private fun open(uri: URI) {
         if (!active() || !permits(uri)) return
         val current = ++generation
+        if (history.size >= 30) history.removeAt(0)
         history.add(uri)
         body.removeAllViews()
         button("Back to StudyLock") { finish() }
@@ -133,7 +144,9 @@ class StudyReader : Activity() {
                     line(content.ifBlank { "No readable text. Try a static article." }, 17f)
                     if (links.isNotEmpty()) line("More on approved sites", 15f)
                     links.forEach { (caption, dest) -> button(caption + " · " + dest.host) { open(dest) } }
-                }.onFailure { line("Page unavailable. Check the exact HTTPS host, redirects, connection and page size. Interactive sites need a browser.", 16f) }
+                }.onFailure {
+                    if (it is FamilyFilter.Denied) line("Family filter blocked this domain or could not verify it. Check your connection and try again.", 16f)
+                    else line("Page unavailable. Check the exact HTTPS host, redirects, connection and page size. Interactive sites need a browser.", 16f) }
             }
         }
     }
