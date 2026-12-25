@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preview:
-    if: github.event.before == '728522170f407fbc98bc4e873c96f3cad952a425' && github.event.head_commit.message == 'Publish checked Android preview 4'
+    if: github.event.before == 'e21d5a81c3495a0f2e49b61dc2626c3f20170c67' && github.event.head_commit.message == 'Publish checked Android preview 4'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -25,6 +25,6 @@ jobs:
           printf '%s  StudyLock-Android.apk\n' '5dbdc3c63f3f852131f54487591a4ef4a27f7b322df889b5e24b5b6072886bf1' > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           gh release create android-1.3-preview4 StudyLock-Android.apk SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target '728522170f407fbc98bc4e873c96f3cad952a425' --prerelease --latest=false \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title 'StudyLock Android 1.3 preview 4' \
-            --notes 'Android 8+ preview. Try the new app picker, fixed essentials, Gemini support and password-protected Pin mode. The optional Shorts and Reels service uses Accessibility screen access to detect player IDs locally. Detection depends on app version. Choosing Gemini allows Google Search too. The Reader adult filter is on the home screen. This is a debug-signed build. Finish your session and note your settings before removing an older preview if Android rejects the update. Windows downloads remain on the stable release.'
+            --notes 'Android 8+ preview. Built from 728522170f407fbc98bc4e873c96f3cad952a425. Try the new app picker, fixed essentials, Gemini support and password-protected Pin mode. The optional Shorts and Reels service uses Accessibility screen access to detect player IDs locally. Detection depends on app version. Choosing Gemini allows Google Search too. The Reader adult filter is on the home screen. This is a debug-signed build. Finish your session and note your settings before removing an older preview if Android rejects the update. Windows downloads remain on the stable release.'
