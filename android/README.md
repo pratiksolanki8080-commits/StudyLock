@@ -10,28 +10,49 @@ This is the native Android accountability companion for a Windows StudyLock sess
 4. For reliable background monitoring, set battery use to **Unrestricted** / **Don't optimise**, where your manufacturer provides that setting.
 5. Start a Windows focus session with the QR phone companion enabled.
 6. Scan the Windows QR code, open the pairing page, and tap **Open Android companion**.
-7. Tap **Choose apps & start** and review the session before tapping **Start**.
+7. Tap **Choose apps & start** and open **Allowed apps**. Search and check the apps you need. Confirm with **Done**.
 
-### Choose a mode (1.3 preview)
+8. Fill in allowed sites and exceptions if needed. Tap **Next**. Set and repeat a unique session password (6–128 characters). Tap **Start focus**.
+
+### Strict Study list (1.3 preview 2)
+
+Use **Unlock with password** to end early, even if the PC connection drops. A study partner can set the password for you with your consent. A normal end signal from the PC releases the session automatically. The verifier is stored locally and cleared at session end. Losing connectivity can prevent the end signal arriving, so keep the password available. The phone owner can still disable Accessibility, disconnect the VPN or stop the app in Android Settings. The Windows timer may pause.
+
+| What you want | Allowed websites | Blocked pages | Exact pages only |
+|---|---|---|---|
+| No reading | Empty | Empty | Off |
+| All of Internet Archive except one item | archive.org | archive.org/details/example | Off |
+| Only one lesson | archive.org/details/lesson | Empty | On |
+
+Replace example names with the actual addresses. A blocked path also excludes child paths and ignores fragments and extra query parameters. A block containing a query requires its query fields. The reader checks redirects, uses exact hosts and treats alternate URLs as separate addresses. Exact mode requires matching query fields and can reject redirects. If a page has other aliases or download hosts, allow only the lesson URLs you need.
+
+**Only Study Reader online** is optional. With Android VPN consent it temporarily pauses IPv4 and IPv6 traffic for ordinary launcher apps detected at session start, including selected ones. Use it for offline tools like calculators. It can interrupt messages, calls in chat apps, downloads and sync. It does not inspect or forward packets. StudyLock, Home, Settings, essential system apps and packages outside the launcher list are excluded. It does not cover other profiles or apps installed during a session. Android allows one VPN per profile. Leave this off if you use another VPN. Check for **App internet paused** after starting. Without this indicator the reader rules still apply inside StudyLock, but other apps may have internet access.
+
+### Other modes
+
+**Other modes** offers the previous pin and alert options without an exit password. They cannot be selected during an active session.
+
 
 - **Study list** keeps your selected apps usable. Enable the optional StudyLock app guard in Android Accessibility, return, search for trusted apps and check their names. Home, Settings, the active keyboard and essential phone controls remain available. Unlisted launchable apps are sent Home when detected. Android may delay or miss events, especially in split screen, and some devices restrict sideloaded accessibility services.
 - **Pin StudyLock** asks Android to keep StudyLock on screen. Use this when the phone should stay put.
 - **Alerts only** keeps the PC reminders without pinning or redirecting apps.
 
-For a calculator or note-taking session, turn off **Report movement while screen is off** so picking up the phone to study does not trigger a movement alert. Review the saved choices each time. The Windows alarm configuration still applies.
+For a calculator or note-taking session, turn off **Alert on screen-off movement** so picking up the phone to study does not trigger a movement alert. Review the saved choices each time. The Windows alarm configuration still applies.
 
 ### Study Reader and shortcuts
 
 In Study list, enter up to 20 HTTPS bookmarks, one per line. Try **en.wikipedia.org/wiki/Physics**. Each entry allows its exact host, including other pages there. Add other subdomains separately. Open a **Read** shortcut in StudyLock to see text and approved links. The reader checks each redirect, skips embedded resources and accepts HTML up to 3 MB. Videos, sign-ins, PDFs and JavaScript apps need another workflow. General browsers detected by Android are excluded from the picker. This filter covers the reader only. An approved app may have its own browser, downloads or unrestricted networking.
 
-Use **Park a thought on PC** to send a short note over the paired Wi-Fi connection. **End phone monitoring** stops the phone guard even if your PC disconnects. Your PC timer may pause.
+Use **Park a thought on PC** to send a short note over the paired Wi-Fi connection. Use **Unlock with password** to end Study list early. Your PC timer may pause.
 
 ### Device checks before release
 
 1. Try a calculator and an unlisted browser. Verify only the latter redirects and increments the attempt counter.
 2. Check the reader with approved and unlisted links, cross-host redirects and a screen rotation.
 3. Test dialer, keyboard, Home, Settings and the exit button. Revoke the guard and check the disconnected status.
-4. End from Windows, then repeat while offline using the phone exit. Verify a later alerts-only session does not enforce the saved list.
+4. Check a wrong password, correct password and normal Windows completion. Verify a later alerts-only session does not enforce the saved list.
+5. Check Internet Archive path exclusions with tracking parameters. Test exact pages and verify different hosts stay blocked.
+6. Test VPN consent denial and revocation, IPv4 and IPv6 blocking in a selected browser-capable app, continued PC sync and reader access. Confirm normal app networking returns on session end.
 
 The PC and phone should be connected to the same Wi-Fi/LAN. The PC remains the authoritative timer.
 

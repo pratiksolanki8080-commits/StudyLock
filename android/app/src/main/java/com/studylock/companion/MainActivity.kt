@@ -31,14 +31,13 @@ class MainActivity : Activity() {
     private lateinit var statusLine: TextView
     private var startButton: Button? = null
     private lateinit var tools: LinearLayout
+    private var networkConsent: (() -> Unit)? = null
     private var pendingStart = false
     private var endReceiverRegistered = false
     private val sessionEndedReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            getSharedPreferences("studylock", MODE_PRIVATE).edit()
-                .putBoolean("monitoring_active", false)
-                .putBoolean("pin_request_attempted", false)
-                .apply()
+            // Only the service can mark the paired session complete.
+            if (focusPrefs().getBoolean("monitoring_active", false)) return
             runCatching { stopLockTask() }
             if (::statusLine.isInitialized) {
                 statusLine.text = "Focus session completed · phone monitoring stopped"
@@ -296,17 +295,57 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 31)
             return
         }
-        chooseSession { beginSession(url) }
+        chooseSession { verifier -> beginSession(url, verifier) }
     }
 
-    private fun beginSession(url: String) {
+    internal fun requestReaderNetwork(ready: () -> Unit) {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val busy = manager.allNetworks.any {
+            manager.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        if (busy) {
+            Toast.makeText(this, "Another VPN is active. Leave Only Study Reader online off.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            val consent = android.net.VpnService.prepare(this)
+            if (consent == null) ready() else {
+                networkConsent = ready
+                startActivityForResult(consent, 54)
+            }
+        }.onFailure {
+            networkConsent = null
+            Toast.makeText(this, "Local VPN unavailable. Check your VPN settings.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 54) return
+        val ready = networkConsent
+        networkConsent = null
+        if (resultCode == RESULT_OK) ready?.invoke()
+        else Toast.makeText(this, "Network pause requires your permission.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun beginSession(url: String, verifier: String?) {
         val service = Intent(this, CompanionService::class.java).putExtra(CompanionService.EXTRA_URL, url)
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-        getSharedPreferences("studylock", MODE_PRIVATE).edit()
+        val prefs = focusPrefs()
+        if (prefs.getBoolean("monitoring_active", false)) return
+        if (prefs.getString("focus_mode", "") == StudyRules.LIST && verifier == null) return
+        prefs.edit().putString(SessionPassword.KEY, verifier)
+            .putString("session_id", java.util.UUID.randomUUID().toString())
             .putBoolean("monitoring_active", true)
             .putBoolean("pin_request_attempted", false)
             .apply()
+        runCatching { startForegroundService(service) }.onFailure {
+            prefs.endSession()
+            Toast.makeText(this, "Could not start monitoring. Please try again.", Toast.LENGTH_LONG).show()
+            refreshStatus()
+            return
+        }
         refreshStatus()
+        tools.postDelayed({ if (!isDestroyed && !isFinishing) refreshStatus() }, 1000L)
         if (focusPrefs().getString("focus_mode", "") == StudyRules.PIN) requestScreenPinning()
     }
 
@@ -320,7 +359,13 @@ class MainActivity : Activity() {
             StudyRules.PIN -> "Screen pinning requested"
             else -> "Alerts only"
         }
-        val panel = card(tools, title, "Distraction attempts · " + prefs.getInt("interruptions", 0))
+        val access = if (mode == StudyRules.LIST) {
+            val net = if (!prefs.getBoolean("reader_only", false)) "App internet on"
+                else if (CompanionService.running?.networkPaused == true) "App internet paused"
+                else "Network pause inactive"
+            net + " · " + prefs.getStringSet("focus_apps", emptySet()).orEmpty().size + " apps allowed\n"
+        } else ""
+        val panel = card(tools, title, access + "Distraction attempts · " + prefs.getInt("interruptions", 0))
         fun add(caption: String, action: () -> Unit) {
             panel.addView(actionButton(caption, Color.rgb(39, 58, 44), action),
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
@@ -339,16 +384,25 @@ class MainActivity : Activity() {
                     }
                 }.show()
         }
-        add("End phone monitoring") {
-            android.app.AlertDialog.Builder(this).setTitle("End phone monitoring?")
-                .setMessage("Your Windows session may pause. App restrictions on this phone will end.")
-                .setNegativeButton("Keep studying", null)
-                .setPositiveButton("End monitoring") { _, _ ->
-                    prefs.edit().putBoolean("monitoring_active", false).apply()
-                    stopService(Intent(this, CompanionService::class.java))
-                    runCatching { stopLockTask() }
-                    refreshStatus()
-                }.show()
+        fun endEarly() {
+            prefs.endSession()
+            stopService(Intent(this, CompanionService::class.java))
+            runCatching { stopLockTask() }
+            refreshStatus()
+        }
+        val verifier = prefs.getString(SessionPassword.KEY, null)
+        if (verifier != null) {
+            add("Unlock with password") { passwordDialog(verifier) { endEarly() } }
+        } else {
+            val current = prefs.getString("session_id", null)
+            add("End phone monitoring") {
+                android.app.AlertDialog.Builder(this).setTitle("End phone monitoring?")
+                    .setMessage("Your Windows session may pause.")
+                    .setNegativeButton("Keep studying", null)
+                    .setPositiveButton("End monitoring") { _, _ ->
+                        if (prefs.getString("session_id", null) == current) endEarly()
+                    }.show()
+            }
         }
         if (mode != StudyRules.LIST) return
         for (pkg in prefs.getStringSet("focus_apps", emptySet()).orEmpty().sorted()) {
@@ -364,6 +418,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        networkConsent = null
         if (endReceiverRegistered) runCatching { unregisterReceiver(sessionEndedReceiver) }
         super.onDestroy()
     }

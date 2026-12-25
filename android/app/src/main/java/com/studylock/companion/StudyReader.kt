@@ -14,15 +14,22 @@ class StudyReader : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var body: LinearLayout
     private lateinit var sites: Set<String>
+    private lateinit var blocked: Set<String>
+    private var exact = false
+    private var session: String? = null
+    private fun permits(uri: URI) = StudyRules.permits(uri, sites, blocked, exact)
     private val history = mutableListOf<URI>()
     private var generation = 0
 
-    private fun active() = focusPrefs().getBoolean("monitoring_active", false) &&
+    private fun active() = session == focusPrefs().getString("session_id", null) && focusPrefs().getBoolean("monitoring_active", false) &&
         focusPrefs().getString("focus_mode", "") == StudyRules.LIST
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         sites = focusPrefs().getStringSet("focus_sites", emptySet()).orEmpty().toSet()
+        blocked = focusPrefs().getStringSet("blocked_pages", emptySet()).orEmpty().toSet()
+        exact = focusPrefs().getBoolean("exact_pages", false)
+        session = focusPrefs().getString("session_id", null)
         val pad = (20 * resources.displayMetrics.density).toInt()
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -33,7 +40,7 @@ class StudyReader : Activity() {
             addView(body)
         })
         val uri = StudyRules.bookmark(intent.getStringExtra("site").orEmpty())
-        if (uri == null || !active() || !StudyRules.permits(uri, sites)) finish() else open(uri)
+        if (uri == null || !active() || !permits(uri)) finish() else open(uri)
     }
 
     override fun onResume() {
@@ -61,7 +68,7 @@ class StudyReader : Activity() {
     private fun fetch(start: URI): Pair<URI, org.jsoup.nodes.Document> {
         var target = start
         repeat(6) {
-            require(StudyRules.permits(target, sites) && active())
+            require(permits(target) && active())
             val conn = target.toURL().openConnection() as HttpsURLConnection
             try {
                 conn.instanceFollowRedirects = false
@@ -93,7 +100,7 @@ class StudyReader : Activity() {
     }
 
     private fun open(uri: URI) {
-        if (!active() || !StudyRules.permits(uri, sites)) return
+        if (!active() || !permits(uri)) return
         val current = ++generation
         history.add(uri)
         body.removeAllViews()
@@ -113,7 +120,7 @@ class StudyReader : Activity() {
                     .map { it.text() }.filter { it.isNotBlank() }.take(500).joinToString("\n\n")
                 val links = root.select("a[href]").asSequence().mapNotNull { link ->
                     val dest = runCatching { url.resolve(link.attr("href")) }.getOrNull()
-                    if (dest == null || !StudyRules.permits(dest, sites) || link.text().isBlank()) null
+                    if (dest == null || !permits(dest) || link.text().isBlank()) null
                     else link.text().take(75) to dest
                 }.distinctBy { it.second }.take(25).toList()
                 Triple(doc.title(), paragraphs.ifBlank { root.text() }.take(100000), links)

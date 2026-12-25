@@ -16,6 +16,8 @@ The Android companion uses Usage Access to detect app changes and motion sensors
 
 Study list stores selected package names, reading addresses, mode and a session attempt count in app preferences. The optional Accessibility service checks window package names to return unapproved launchable apps Home during monitoring. It does not request screen content access. You can disable it in Accessibility settings. Usage Access alerts can include the foreground package name on the paired PC. The reader sends HTTPS requests to approved hosts. Avoid saving addresses containing private tokens. Parking Lot notes travel over the same local HTTP connection to the PC.
 
+Study list also remembers blocked page addresses and the exact-page preference. Its exit password is checked on the phone with a salted PBKDF2 verifier. The app clears the verifier on session end and does not send it to Windows. The optional internet pause uses a local Android VPN interface for ordinary launcher apps during the session. No remote VPN server is used. The app neither reads packets from that interface nor forwards them.
+
 ## What leaves your device
 
 Saving a card in Statistics creates a PNG at the location you choose. The image shows dates, daily minutes, streak, completed blocks, task counts and phone alert counts. It omits names, task text, websites and notes. A cloud-synced destination may upload the file automatically. You control whether to share it.

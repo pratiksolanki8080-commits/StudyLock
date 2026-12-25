@@ -4,7 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
+import android.net.VpnService
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
@@ -21,7 +21,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitListener {
+class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitListener {
     companion object {
         internal var running: CompanionService? = null
             private set
@@ -50,6 +50,48 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
         private const val CHANNEL_ID = "studylock_focus_monitor"
         private const val NOTIFICATION_ID = 4812
         private const val TAG = "StudyLockCompanion"
+    }
+
+    private var pause: ParcelFileDescriptor? = null
+    val networkPaused get() = pause != null
+
+    // Route only the enumerated launchable apps. An empty allowed-app list
+    // would route the entire device, so never establish an empty tunnel.
+    private fun startNetworkPause() {
+        if (pause != null || !focusPrefs().getBoolean("reader_only", false)) return
+        runCatching {
+            check(VpnService.prepare(this) == null)
+            val home = homePackage()
+            val apps = packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+            ).map { it.activityInfo.packageName }.distinct().filter {
+                StudyRules.pauseNetwork(it, packageName, home, isSystemPackage(it))
+            }
+            check(apps.isNotEmpty())
+            val builder = Builder().setSession("StudyLock · apps offline")
+                .addAddress("192.0.2.1", 32).addRoute("0.0.0.0", 0)
+                .addAddress("2001:db8::1", 128).addRoute("::", 0)
+            apps.forEach { builder.addAllowedApplication(it) }
+            pause = checkNotNull(builder.establish())
+        }.onFailure {
+            android.widget.Toast.makeText(this, "App guard active, but internet pause failed. Check VPN settings.", android.widget.Toast.LENGTH_LONG).show()
+            reportBreach("StudyLock network pause unavailable")
+        }
+    }
+
+    private fun releaseNetwork() {
+        runCatching { pause?.close() }
+        pause = null
+    }
+
+    override fun onRevoke() {
+        handler.post {
+            if (running === this && pause != null) {
+                releaseNetwork()
+                reportBreach("StudyLock network pause disconnected")
+                android.widget.Toast.makeText(this, "Internet pause disconnected. App guard still active.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -122,6 +164,10 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!focusPrefs().getBoolean("monitoring_active", false)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val incoming = intent?.getStringExtra(EXTRA_URL).orEmpty()
         if (incoming.isNotBlank()) {
             sessionUrl = incoming
@@ -141,6 +187,7 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
             startForeground(NOTIFICATION_ID, notification)
         }
         running = this
+        startNetworkPause()
         if (!loopStarted) {
             loopStarted = true
             handler.post(pollRunnable)
@@ -201,21 +248,14 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
                     val state = getJson("/api/state")
                     if (state != null) {
                         currentConfig = state.optJSONObject("android_companion") ?: JSONObject()
-                        if (state.optBoolean("ended", false)) {
-                            getSharedPreferences("studylock", MODE_PRIVATE).edit()
-                                .putBoolean("monitoring_active", false)
-                                .putBoolean("pin_request_attempted", false)
-                                .apply()
+                        if (state.optBoolean("ended", false) || !currentConfig.optBoolean("enabled", true)) {
                             handler.post {
-                                sendBroadcast(Intent(ACTION_SESSION_ENDED).setPackage(packageName))
-                                stopSelf()
-                            }
-                            return@execute
-                        }
-                        if (!currentConfig.optBoolean("enabled", true)) {
-                            handler.post {
-                                sendBroadcast(Intent(ACTION_SESSION_ENDED).setPackage(packageName))
-                                stopSelf()
+                                if (running === this@CompanionService) {
+                                    focusPrefs().endSession()
+                                    releaseNetwork()
+                                    sendBroadcast(Intent(ACTION_SESSION_ENDED).setPackage(packageName))
+                                    stopSelf()
+                                }
                             }
                             return@execute
                         }
@@ -501,8 +541,8 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
 
     override fun onDestroy() {
         if (running === this) running = null
-        focusPrefs().edit().putBoolean("monitoring_active", false)
-            .putBoolean("pin_request_attempted", false).putBoolean("return_required", false).apply()
+        releaseNetwork()
+        focusPrefs().endSession()
         stopAlarm()
         handler.removeCallbacks(pollRunnable)
         val manager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -513,5 +553,5 @@ class CompanionService : Service(), SensorEventListener, TextToSpeech.OnInitList
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+
 }

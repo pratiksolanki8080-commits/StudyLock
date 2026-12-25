@@ -52,3 +52,11 @@ class FocusGuard : AccessibilityService() {
             else "Could not return Home · open StudyLock", Toast.LENGTH_SHORT).show()
     }
 }
+
+internal fun android.content.SharedPreferences.endSession() {
+    edit().remove(SessionPassword.KEY).remove("session_id")
+        .putBoolean("monitoring_active", false)
+        .putBoolean("pin_request_attempted", false)
+        .putBoolean("return_required", false)
+        .putBoolean("reader_only", false).apply()
+}

@@ -90,7 +90,7 @@ After installation, launch it from the desktop shortcut or Start menu. You do no
 5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
 6. Scan the QR code with the phone camera and open the browser page.
 7. Tap **Open Android companion**.
-8. In the 1.3 preview tap **Choose apps & start**. Pick **Study list**, **Pin StudyLock** or **Alerts only**. See the [phone setup guide](android/README.md) for approved apps and reading sites. Older builds may request pinning automatically.
+8. In the 1.3 preview tap **Choose apps & start**. Use **Study list** to choose apps, set allowed sites and blocked pages, then set an early-exit password. Pin and alerts-only are under **Other modes**. See the [phone setup guide](android/README.md) for approved apps and reading sites. Older builds may request pinning automatically.
 
 ### Android accountability alerts
 
