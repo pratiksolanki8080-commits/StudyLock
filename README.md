@@ -23,7 +23,7 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 **[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
 
-**[Android APK · 1.3 preview 3 · 258 KB](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview3/StudyLock-Android.apk)** — Try the searchable app list, page rules, password to end early and optional adult-site filtering. [Filter setup](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview3/android/README.md#optional-adult-site-filtering) · [Checksum](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview3/SHA256SUMS.txt)
+**[Android APK · 1.3 preview 4 · 279 KB](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview4/StudyLock-Android.apk?download=1)** — Keep essential apps available, allow Gemini or pin one screen. Optional filters for Reels, Shorts and adult domains. [Filter setup](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview4/android/README.md#block-reels-and-shorts) · [Checksum](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview4/SHA256SUMS.txt)
 
 This Android preview is debug-signed. If Android rejects the update, finish your session and note your settings before uninstalling the old version. Uninstalling clears app data.
 
@@ -92,7 +92,9 @@ After installation, launch it from the desktop shortcut or Start menu. You do no
 5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
 6. Scan the QR code with the phone camera and open the browser page.
 7. Tap **Open Android companion**.
-8. In the 1.3 preview tap **Choose apps & start**. Use **Study list** to choose apps, set allowed sites and blocked pages, then set an early-exit password. Pin and alerts-only are under **Other modes**. See the [phone setup guide](android/README.md) for approved apps and reading sites. Older builds may request pinning automatically.
+8. In the preview, tap **Choose apps or pin screen**. Use **Study list** for allowed apps or **Pin StudyLock instead** for one screen. Set a password for early exit. The stable APK requests pinning when you start monitoring.
+
+**Preview permissions.** Choosing Gemini also enables the Google app, including Search. The optional Shorts and Reels service needs Accessibility screen access to detect player controls in YouTube and Instagram. Detection runs locally and varies by app version. [Preview privacy guide](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview4/PRIVACY.md)
 
 ### Android accountability alerts
 
