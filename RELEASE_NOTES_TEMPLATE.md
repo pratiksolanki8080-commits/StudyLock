@@ -4,13 +4,10 @@ Start on Windows and pair your Android phone if you want pickup reminders.
 
 ## What's New
 
-- Set an exit password once per device. Change it with the current password in Windows Protection or Android Study list. Your app and website choices are remembered.
-- **Add YouTube in Brave** configures the Windows browser and video domains together. Other Brave windows share the same app permission.
-- Improved handling of streamed chat responses and Gemini service connections. Signed-in Gemini and Brave playback still need real-world verification.
-- After an interrupted session, choose recovery without a phone or resume and scan a fresh QR. A disconnected phone can continue on its local clock.
-- Optional Android **Uninstall guard** adds a Device Admin deactivation step. You can switch it off in StudyLock or Android Settings at any time.
-
-The installer passed a simulated process interruption test with network blocking off. A physical power cut and device-specific Android behaviour remain unverified.
+- On Windows, open **Websites & apps → Quick add**. Pick a study site and browser, check which rules change, then confirm. Select **Website only** to keep app permissions unchanged.
+- Quick add warns about blocked keywords, disabled strict filtering and conflicting rules. **Undo** restores the last change without overwriting later edits.
+- Browser permissions include normal windows. Choosing another browser does not remove the previous one. Embedded resources and logins may require additional domains.
+- Android is unchanged. Keep your existing v1.3.0 APK, saved settings and optional uninstall guard.
 
 ## Signing status
 

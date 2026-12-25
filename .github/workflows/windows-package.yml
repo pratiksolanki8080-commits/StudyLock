@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build-windows:
-    if: github.ref != 'refs/heads/review/phone-study-list' || github.event_name != 'push' || github.event.head_commit.message == 'Validate StudyLock v1.3.0'
+    if: github.ref != 'refs/heads/review/phone-study-list' || github.event_name != 'push' || github.event.head_commit.message == 'Validate StudyLock v1.3.1'
     runs-on: windows-latest
     steps:
       - name: Check out repository

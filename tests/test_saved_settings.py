@@ -43,12 +43,16 @@ class SettingsTests(unittest.TestCase):
     def test_brave_shortcut_and_video_hosts_are_opt_in(self):
         ui = object.__new__(pro_ui.StudyLockDesktopApp)
         ui.root = MagicMock()
-        ui._boxes = {k: MagicMock() for k in ("allowed_apps", "allowed_sites", "custom_blocked_domains")}
+        ui.quick_site, ui.quick_browser, ui.undo_rules = MagicMock(), MagicMock(), MagicMock()
+        ui.quick_site.get.return_value = "YouTube"
+        ui.quick_browser.get.return_value = "Brave"
+        ui._vars = {"network_off": MagicMock()}
+        ui._boxes = {k: MagicMock() for k in ("allowed_apps", "allowed_sites", "custom_blocked_domains", "blocked_apps", "blocked_keywords")}
         for box in ui._boxes.values():
             box.get.return_value = ""
         ui._boxes["custom_blocked_domains"].get.return_value = "youtube.com\nreddit.com"
         with patch.object(pro_ui.messagebox, "askokcancel", return_value=True):
-            ui._add_youtube()
+            ui._quick_add()
         ui._boxes["custom_blocked_domains"].insert.assert_called_once_with("1.0", "reddit.com")
         self.assertIn("brave.exe", ui._boxes["allowed_apps"].insert.call_args.args[1])
         for host in ("googlevideo.com", "ytimg.com"):

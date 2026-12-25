@@ -18,6 +18,7 @@ from studylock.adult_blocklist import ADULT_DOMAINS
 from studylock.network import DEFAULT_VPN_PROCESSES, SAFESEARCH_HOST_LINES
 from studylock.overlay import StudyOverlay
 from studylock import passwords
+from studylock.shortcuts import BROWSERS, SITES, plan_rules, domain as _domain
 from studylock.recovery_files import write_record
 from studylock.session import load_review_queue, load_stats, record_review_result
 from studylock.daily_plan import (
@@ -75,12 +76,6 @@ def _read_preferences() -> dict:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError, TypeError):
         return {}
-
-
-def _domain(raw: str) -> str:
-    value = raw.strip().lower()
-    value = value.removeprefix("https://").removeprefix("http://")
-    return value.split("/")[0].split(":")[0].removeprefix("www.")
 
 
 def _lines(value: str) -> list[str]:
@@ -508,6 +503,27 @@ class StudyLockDesktopApp:
         ).pack(anchor="w", pady=(10, 0))
 
         rules = self._new_page("Websites & apps")
+        quick = self._card(rules, "Quick add", "Choose a site and the browser you use. Existing allowed browsers stay on your list.")
+        row = ctk.CTkFrame(quick, fg_color="transparent")
+        row.pack(fill="x")
+        def dropdown(key, choices):
+            selection = self._var(key, next(iter(choices)))
+            if selection.get() not in choices:
+                selection.set(next(iter(choices)))
+            ctk.CTkOptionMenu(row, variable=selection, values=list(choices), width=145,
+                              fg_color=INPUT, button_color=SAGE_DARK, text_color=TEXT,
+                              dropdown_fg_color=SURFACE).pack(side="left", padx=(0, 8))
+            return selection
+        self.quick_site = dropdown("quick_site", SITES)
+        self.quick_browser = dropdown("quick_browser", BROWSERS)
+        ctk.CTkButton(row, text="Review & add", width=115, fg_color=SAGE, text_color=APP_BG,
+                      command=self._quick_add).pack(side="left", padx=(0, 8))
+        self._last_rules = None
+        self.undo_rules = ctk.CTkButton(row, text="Undo", width=65, fg_color=SAGE_DARK,
+                                       command=self._undo_rules, state="disabled")
+        self.undo_rules.pack(side="left")
+        ctk.CTkLabel(quick, text="Browser permission covers all its windows. Website rules apply across browsers.",
+                     text_color=GOLD, wraplength=620, justify="left").pack(anchor="w", pady=(6, 0))
         c = self._card(rules, "Website rules", "One domain per line. Allowing gemini.google.com or chatgpt.com includes supporting chat, upload and image hosts.")
         self._textbox(c, "allowed_sites", "ALLOWED WEBSITES", "wikipedia.org\ngithub.com\nstackoverflow.com\ndocs.python.org", 100)
         self._textbox(c, "custom_blocked_domains", "ALWAYS BLOCK THESE DOMAINS", "youtube.com\nreddit.com\ninstagram.com", 100)
@@ -515,8 +531,6 @@ class StudyLockDesktopApp:
         a = self._card(rules, "Application rules", "Use process names such as chrome.exe or Discord.exe.")
         self._textbox(a, "allowed_apps", "ALLOWED APPLICATIONS", "Code.exe\nchrome.exe", 75)
         self._pick_process_button(a, "allowed_apps", "Browse allowed applications")
-        ctk.CTkButton(a, text="Add YouTube in Brave", fg_color=SAGE_DARK,
-                      command=self._add_youtube).pack(anchor="w", pady=6)
         self._textbox(a, "blocked_apps", "BLOCKED APPLICATIONS", "Discord.exe\nSteam.exe", 75)
         self._pick_process_button(a, "blocked_apps", "Browse blocked applications")
         self._switch(a, "block_vpn", "Include common VPN applications in the block list", True)
@@ -1573,22 +1587,47 @@ class StudyLockDesktopApp:
             button.configure(fg_color=SAGE_DARK if key == name else "transparent",
                              text_color=GOLD if key == name else TEXT)
 
-    def _add_youtube(self):
-        if not messagebox.askokcancel("Allow YouTube in Brave?",
-                "This allows the Brave browser process, including regular windows. Website filters still apply. "
-                "YouTube and youtu.be will be removed from Always block. Shorts keywords stay blocked.",
-                parent=self.root):
+    def _quick_add(self):
+        site, browser = self.quick_site.get(), self.quick_browser.get()
+        values = {k: self._boxes[k].get("1.0", "end-1c") for k in (
+            "allowed_apps", "blocked_apps", "allowed_sites", "custom_blocked_domains", "blocked_keywords")}
+        try:
+            plan = plan_rules(site, browser, values)
+        except ValueError as exc:
+            messagebox.showwarning("Conflicting application rule", str(exc), parent=self.root)
             return
-        for key, additions in (("allowed_sites", ["youtube.com", "youtu.be"]),
-                               ("allowed_apps", ["brave.exe", "brave_proxy.exe"]),
-                               ("custom_blocked_domains", [])):
+        if self._vars["network_off"].get() or not self._vars["use_proxy"].get() or not self._vars["strict_allowlist"].get():
+            plan.warnings.append("Strict website filtering is off. Other sites may open.")
+        if not plan.updates:
+            messagebox.showinfo("No changes", "\n".join(plan.warnings) or "These rules are already on your list.", parent=self.root)
+            return
+        message = "\n".join(plan.changes)
+        if BROWSERS[browser]:
+            message += "\n\nThis allows regular browser windows too. Other allowed browsers stay enabled."
+        if plan.warnings:
+            message += "\n\nCheck these settings before you start:\n" + "\n".join(plan.warnings)
+        if not messagebox.askokcancel(f"{site} · {browser}", message, parent=self.root):
+            return
+        self._last_rules = ({k: values[k] for k in plan.updates}, plan.updates)
+        self._replace_rules(plan.updates)
+        self.undo_rules.configure(state="normal")
+
+    def _replace_rules(self, changes):
+        for key, value in changes.items():
             box = self._boxes[key]
-            lines = box.get("1.0", "end").splitlines()
-            if not additions:
-                lines = [x for x in lines if _domain(x) not in {"youtube.com", "youtu.be"}]
-            lines.extend(x for x in additions if x not in lines)
             box.delete("1.0", "end")
-            box.insert("1.0", "\n".join(lines))
+            box.insert("1.0", value)
+
+    def _undo_rules(self):
+        if not self._last_rules:
+            return
+        before, after = self._last_rules
+        if any(self._boxes[k].get("1.0", "end-1c") != v for k, v in after.items()):
+            messagebox.showwarning("Lists have changed", "Undo would overwrite manual edits. Your current lists were kept.", parent=self.root)
+            return
+        self._replace_rules(before)
+        self._last_rules = None
+        self.undo_rules.configure(state="disabled")
 
     def _manage_password(self):
         def ask(label):
