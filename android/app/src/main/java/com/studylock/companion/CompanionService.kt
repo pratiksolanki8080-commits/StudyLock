@@ -213,6 +213,11 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         // The local session is authoritative, even on a sticky service restart.
         sessionUrl = focusPrefs().getString("session_url", null).orEmpty()
             .takeIf { it.isNotBlank() && validSessionUrl(it) }.orEmpty()
+        if (sessionUrl.isEmpty()) {
+            currentConfig = JSONObject()
+                .put("voice_alarm", focusPrefs().getBoolean("local_voice", true))
+                .put("vibration_alarm", focusPrefs().getBoolean("local_vibrate", true))
+        }
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

@@ -83,7 +83,7 @@ private fun MainActivity.pickApps(chosen: Set<String>, save: (Set<String>) -> Un
         .setNegativeButton("Cancel", null).setPositiveButton("Done") { _, _ -> save(selected.toSet()) }.show()
 }
 
-internal fun MainActivity.chooseSession(suggestion: OfflineClock?, start: (String?) -> Unit) {
+internal fun MainActivity.chooseSession(suggestion: OfflineClock?, phoneOnly: Boolean = false, start: (String?) -> Unit) {
     val prefs = focusPrefs()
     if (prefs.getBoolean("monitoring_active", false)) return
     val pad = (18 * resources.displayMetrics.density).toInt()
@@ -165,6 +165,9 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, start: (Strin
     }
     note("This timer starts on your phone. Closing or ending Windows study cannot unlock it. Use your password to finish Study list or Pin early.")
     val motion = option("Alert on screen-off movement", false)
+    val voice = if (phoneOnly) option("Voice reminders", prefs.getBoolean("local_voice", true)) else null
+    val vibrate = if (phoneOnly) option("Vibration reminders", prefs.getBoolean("local_vibrate", true)) else null
+    if (phoneOnly) note("App-switch reminders use Usage Access. Study list blocking uses the Accessibility app guard.")
     val pin = button("▣   Pin StudyLock instead")
     note("Pin keeps one screen open. Choose Study list below to use multiple apps.")
     section("01   Your study apps")
@@ -200,7 +203,7 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, start: (Strin
     section("03   Study Reader")
     val expand = button("Website rules   ▾")
     val webStart = body.childCount
-    note("Allowed sites · one per line. Empty means no reading.")
+    note("Allowed sites · one per line. Only listed sites open in Reader. Live pages need internet. Other apps can have their own browsers.")
     val sites = addresses("focus_sites", "archive.org")
     val exact = option("Only these exact pages", prefs.getBoolean("exact_pages", false))
     note("Blocked pages and their subpages")
@@ -210,7 +213,7 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, start: (Strin
         for (i in webStart until webEnd) body.getChildAt(i).visibility = if (open) View.VISIBLE else View.GONE
         expand.text = if (open) "Hide website rules   ▴" else "Website rules  ·  ${sites.text.lines().count { it.isNotBlank() }} sites   ▾"
     }
-    web(false)
+    web(phoneOnly)
     expand.setOnClickListener { web(!sites.isShown) }
     val offline = option("Pause internet for unlisted apps", false)
     val strict = option("Also pause selected study apps", false)
@@ -245,6 +248,8 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, start: (Strin
             .putBoolean("block_feeds", feeds.isChecked)
             .putBoolean("pause_selected", strict.isChecked)
             .putStringSet("session_essentials", required.intersect(installed))
+        voice?.let { edit.putBoolean("local_voice", it.isChecked) }
+        vibrate?.let { edit.putBoolean("local_vibrate", it.isChecked) }
         edit.putBoolean("request_admin", guard.isChecked && mode != StudyRules.ALERT)
         edit.putInt("offline_minutes", minutes).putString("focus_mode", mode).putBoolean("motion_enabled", motion.isChecked)
             .putBoolean("reader_only", rules != null && offline.isChecked)
@@ -254,7 +259,7 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, start: (Strin
     }
     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
         AlertDialog.Builder(this).setTitle("Alerts only?")
-            .setMessage("No app blocking or password. Your PC can pause if you leave.")
+            .setMessage("No app blocking or password. Use Study list for blocking.")
             .setPositiveButton("Start") { _, _ -> launch(StudyRules.ALERT, null) }
             .setNegativeButton("Back", null).show()
     }

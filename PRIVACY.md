@@ -10,7 +10,7 @@ When the relevant rules are enabled, the desktop app checks process names and fo
 
 ## On your phone and Wi-Fi
 
-Phone pairing is optional. Start without PC skips the pairing server and sends no heartbeats or app reports to Windows. The PC can open a local HTTP server and add a Windows firewall rule for pairing. Use a trusted private network. The QR code includes a session token. The connection is not encrypted. Keep the code, pairing URL and screenshots of them private.
+Local Parking Lot notes are saved in app preferences on this phone. Save an empty note to clear them. Phone pairing is optional. Start without PC skips the pairing server and sends no heartbeats or app reports to Windows. The PC can open a local HTTP server and add a Windows firewall rule for pairing. Use a trusted private network. The QR code includes a session token. The connection is not encrypted. Keep the code, pairing URL and screenshots of them private.
 
 The Android companion uses Usage Access to detect app changes and motion sensors for pickup-like movement. Monitoring can report alerts and heartbeat status to the PC. The companion can receive timer state, session information, reminders and parked thoughts. Voice alerts may be audible to people nearby. Stop monitoring and revoke Usage Access in Android settings when you no longer need it.
 

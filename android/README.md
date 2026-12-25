@@ -2,6 +2,12 @@
 
 StudyLock runs on Android independently or paired to Windows. It is built by the **Android companion APK** GitHub Actions workflow and is distributed as a direct APK download from GitHub Releases.
 
+## Start on Android alone
+
+Tap **Start without PC**. Choose your duration, optional uninstall guard and reminders. Enable the StudyLock app guard in Accessibility for **Study list**, then choose apps and enter allowed sites under Study Reader. Tap **Next** and set your exit password on first use. Existing essential apps remain available. Alerts only does not block apps. Usage Access adds app-switch alerts and is required for PC pairing.
+
+The timer, local Parking Lot, filters and app guard do not need a desktop connection. Live reading and online family checks require internet. Reader blocks unverified pages. Website rules cannot cover other apps’ built-in browsers. Device Admin is optional and removable through Android Settings.
+
 ## Install and pair
 
 1. Download **StudyLock-Android.apk** from the [latest StudyLock release](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest).

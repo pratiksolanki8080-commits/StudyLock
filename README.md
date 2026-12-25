@@ -23,7 +23,7 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 **[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
 
-**Android v1.3.2** · Tap **Start without PC** for a phone-only timer. Choose **Study list** and enable the Accessibility app guard to block unlisted apps. Alerts only gives reminders.
+**Android v1.3.3** · Tap **Start without PC** on the home screen. Timers, saved lists, the optional uninstall guard, local notes and reminders work without pairing. Usage Access enables app-switch reminders. Live web pages require internet. Website rules apply inside Study Reader, not embedded browsers in allowed apps. Choose **Study list** and enable the Accessibility app guard to block unlisted apps. Alerts only gives reminders.
 
 **Updating from a preview?** Finish your session first. Windows may show an unsigned publisher warning. If Android reports a signing conflict, record your settings before uninstalling. Uninstalling clears saved passwords and lists.
 
