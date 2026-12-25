@@ -19,10 +19,12 @@ on:
   push:
     paths:
       - "android/**"
+      - "tools/smoke_android_pairing.py"
       - ".github/workflows/android-companion.yml"
   pull_request:
     paths:
       - "android/**"
+      - "tools/smoke_android_pairing.py"
       - ".github/workflows/android-companion.yml"
 
 permissions:

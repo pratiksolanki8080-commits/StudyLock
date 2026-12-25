@@ -54,6 +54,8 @@ def find(text, tap=False):
         for node in root.iter("node"):
             if text.lower() in node.get("text", "").lower():
                 if tap:
+                    if node.get("class") != "android.widget.Button" or node.get("clickable") != "true":
+                        continue
                     assert node.get("enabled") == "true"
                     x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
                     adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
