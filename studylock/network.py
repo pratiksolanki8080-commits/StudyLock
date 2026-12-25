@@ -562,15 +562,26 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
         buf_to_remote = bytearray()
         buf_to_client = bytearray()
         max_buf = 262144
+        client_eof = remote_eof = sent_fin = False
         try:
             while True:
                 rlist: list[socket.socket] = []
                 wlist: list[socket.socket] = []
-                if len(buf_to_remote) < max_buf:
+                # EOF means no more incoming bytes. Bytes read on the previous
+                # iteration still have to reach their destination before closing.
+                if remote_eof and not buf_to_client:
+                    break
+                if client_eof and not buf_to_remote and not sent_fin and not remote_eof:
+                    try:
+                        remote.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        break
+                    sent_fin = True
+                if not client_eof and not remote_eof and len(buf_to_remote) < max_buf:
                     rlist.append(client)
-                if len(buf_to_client) < max_buf:
+                if not remote_eof and len(buf_to_client) < max_buf:
                     rlist.append(remote)
-                if buf_to_remote:
+                if buf_to_remote and not remote_eof:
                     wlist.append(remote)
                 if buf_to_client:
                     wlist.append(client)
@@ -583,8 +594,9 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                     try:
                         chunk = client.recv(65536)
                         if not chunk:
-                            break
-                        buf_to_remote.extend(chunk)
+                            client_eof = True
+                        else:
+                            buf_to_remote.extend(chunk)
                     except BlockingIOError:
                         pass
                     except OSError:
@@ -594,14 +606,15 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                     try:
                         chunk = remote.recv(65536)
                         if not chunk:
-                            break
-                        buf_to_client.extend(chunk)
+                            remote_eof = True
+                        else:
+                            buf_to_client.extend(chunk)
                     except BlockingIOError:
                         pass
                     except OSError:
                         break
 
-                if remote in w and buf_to_remote:
+                if not remote_eof and remote in w and buf_to_remote:
                     try:
                         sent = remote.send(buf_to_remote)
                         if sent > 0:

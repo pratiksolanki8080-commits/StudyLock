@@ -43,6 +43,32 @@ class StudyServiceTests(unittest.TestCase):
                 server.shutdown()
                 thread.join(2)
 
+    def test_relay_drains_partial_response_when_upstream_closes(self):
+        client, upstream = MagicMock(), MagicMock()
+        upstream.recv.side_effect = [b"image-data", b""]
+        client.send.side_effect = [2, 8]
+        with patch("studylock.network.select.select", side_effect=[
+            ([upstream], [], []), ([upstream], [client], []), ([], [client], [])
+        ]):
+            object.__new__(_AllowlistProxyHandler)._relay(client, upstream)
+        self.assertEqual(client.send.call_count, 2)
+        upstream.close.assert_called_once()
+
+    def test_relay_finishes_upload_after_client_half_close(self):
+        client, upstream = MagicMock(), MagicMock()
+        client.recv.side_effect = [b"photo", b""]
+        upstream.recv.side_effect = [b"ok", b""]
+        upstream.send.side_effect = [3, 2]
+        client.send.return_value = 2
+        with patch("studylock.network.select.select", side_effect=[
+            ([client], [], []), ([client], [upstream], []), ([], [upstream], []),
+            ([upstream], [], []), ([upstream], [client], [])
+        ]):
+            object.__new__(_AllowlistProxyHandler)._relay(client, upstream)
+        self.assertEqual(upstream.send.call_count, 2)
+        upstream.shutdown.assert_called_once_with(socket.SHUT_WR)
+        client.send.assert_called_once()
+
     def test_support_hosts_are_conditional_and_survive_break_end(self):
         for name in ("files.oaiusercontent.com", "lh3.googleusercontent.com", "signaler-pa.clients6.google.com"):
             handler = object.__new__(_AllowlistProxyHandler)
