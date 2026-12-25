@@ -20,7 +20,7 @@ jobs:
   checks:
     if: >-
       github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') ||
-      (github.ref == 'refs/heads/main' && github.event.before == 'b3cff2194880954bc7976fecebce53d6f2e8eb64'
+      (github.ref == 'refs/heads/main' && github.event.before == 'd8a7031565beb736b9192eed1c18df502fefab8b'
       && github.event.head_commit.message == 'Publish StudyLock v1.3.2')
     name: Python, regression, and workflow checks
     uses: ./.github/workflows/python-checks.yml
@@ -44,6 +44,7 @@ jobs:
     with:
       reuse_android_130: ${{ (inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.2') == 'v1.3.1' }}
     permissions:
+      actions: read
       contents: read
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
