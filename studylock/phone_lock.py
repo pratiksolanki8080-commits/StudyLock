@@ -381,7 +381,7 @@ _MOBILE_HTML = r"""<!DOCTYPE html>
 
   function sendBreach(reason) {
     if (ended) return;
-    const payload = JSON.stringify({ reason: reason || "Switched away from StudyLock" });
+    const payload = JSON.stringify({ source: "browser", reason: reason || "Switched away from StudyLock" });
     if (navigator.sendBeacon) {
       navigator.sendBeacon("/api/breach" + q, new Blob([payload], { type: "application/json" }));
     } else {
@@ -678,7 +678,7 @@ class PhoneLockServer:
 
                     if parsed.path == "/api/breach":
                         reason = str(data.get("reason") or "Phone left StudyLock screen")
-                        parent._handle_breach(reason)
+                        parent._handle_breach(reason, browser=data.get("source") == "browser")
                         self._send_json(200, {"ok": True})
                         return
 
@@ -744,8 +744,10 @@ class PhoneLockServer:
                 self._state["breached"] = True
                 self._state["breach_reason"] = "Phone left the StudyLock Android companion"
 
-    def _handle_breach(self, reason: str) -> None:
+    def _handle_breach(self, reason: str, *, browser: bool = False) -> None:
         with self._lock:
+            if browser and self._state["native_last_seen"]:
+                return
             if not self._state["paired"]:
                 return
             if not self._state["breached"]:

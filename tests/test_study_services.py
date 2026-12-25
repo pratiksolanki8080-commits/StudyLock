@@ -60,7 +60,9 @@ class StudyServiceTests(unittest.TestCase):
             server = PhoneLockServer(block_name="study", mode="flowtime", start_unix=1, end_unix=3600)
         with patch("studylock.phone_lock.time.time", return_value=100):
             server._handle_native_heartbeat(True)
+            server._handle_breach("Closed StudyLock phone tab", browser=True)
             self.assertTrue(server.check_status()["native_active"])
+            self.assertFalse(server.check_status()["breached"])
         with patch("studylock.phone_lock.time.time", return_value=110):
             server._handle_heartbeat(True)
             self.assertTrue(server.check_status()["breached"])
