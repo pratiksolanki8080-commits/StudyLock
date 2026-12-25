@@ -155,6 +155,11 @@ jobs:
           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: ./tools/sign_windows.ps1 -Target "installer/Output/StudyLockSetup.exe"
 
+      - name: Install, interrupt, recover and uninstall on the hosted runner
+        if: github.ref == 'refs/heads/review/phone-study-list'
+        timeout-minutes: 6
+        run: python tools/smoke_installer.py
+
       - name: Upload Windows installer and portable packages
         uses: actions/upload-artifact@v4
         with:

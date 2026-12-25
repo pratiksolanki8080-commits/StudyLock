@@ -1,0 +1,42 @@
+name: Android pairing on emulator
+on:
+  workflow_dispatch:
+    inputs:
+      apk_run:
+        description: Android companion run ID for the APK under test
+        required: true
+        type: string
+  push:
+    branches: [review/phone-study-list]
+    paths: [.github/workflows/android-pairing-smoke.yml, tools/smoke_android_pairing.py]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pairing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.apk_run || '51790249264' }}
+          name: StudyLock-Android-APK
+      - name: Boot an isolated Android 11 emulator and exercise pairing
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          image='system-images;android-30;google_apis;x86_64'
+          sdkmanager --install "emulator" "$image" >/dev/null
+          echo no | avdmanager create avd --name PairTest --package "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd PairTest -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none > /tmp/emulator.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          timeout 240 bash -c 'until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -40 /tmp/emulator.log; exit 1; }
+          adb -s emulator-5554 shell input keyevent 82
+          python tools/smoke_android_pairing.py
