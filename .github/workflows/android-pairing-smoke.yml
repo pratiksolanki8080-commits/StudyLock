@@ -1,14 +1,12 @@
 name: Android pairing on emulator
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       apk_run:
         description: Android companion run ID for the APK under test
         required: true
         type: string
-  push:
-    branches: [review/phone-study-list]
-    paths: [.github/workflows/android-pairing-smoke.yml, tools/smoke_android_pairing.py]
 permissions:
   contents: read
   actions: read
@@ -23,7 +21,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.apk_run || '51790249264' }}
+          run-id: ${{ inputs.apk_run || github.run_id }}
           name: StudyLock-Android-APK
       - name: Boot an isolated Android 11 emulator and exercise pairing
         run: |

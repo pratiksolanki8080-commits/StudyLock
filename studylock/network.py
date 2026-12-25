@@ -428,11 +428,15 @@ def restore_all_network() -> None:
 
 
 class _ReusableThreadingTCPServer(socketserver.ThreadingTCPServer):
+    request_queue_size = 64
     allow_reuse_address = True
     daemon_threads = True
 
 
 class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
+    # The relay reads from the socket directly. Never prefetch the start of
+    # a prompt body or TLS handshake into a separate buffered header reader.
+    rbufsize = 0
     allowed: set[str] = set()
     blocked_domains: set[str] = set()
     blocked_keywords: list[str] = []
@@ -580,7 +584,7 @@ class _AllowlistProxyHandler(socketserver.StreamRequestHandler):
                 if buf_to_client:
                     wlist.append(client)
 
-                r, w, x = select.select(rlist, wlist, [client, remote], 300)
+                r, w, x = select.select(rlist, wlist, [client, remote], 900)
                 if x or (not r and not w):
                     break
 
@@ -641,9 +645,14 @@ def study_service_hosts(sites: set[str]) -> set[str]:
     A dependency must never recursively enable another service.
     """
     hosts = set()
+    if "youtube.com" in sites:
+        hosts.update({"googlevideo.com", "ytimg.com", "yt3.ggpht.com",
+                      "yt3.googleusercontent.com", "accounts.google.com"})
     if "gemini.google.com" in sites:
         hosts.update({
             "accounts.google.com", "apis.google.com", "ogs.google.com",
+            "bard.google.com", "clients1.google.com", "clients4.google.com",
+            "content.google.com",
             "clients6.google.com", "upload.google.com", "push.google.com",
             "lh3.google.com", "googleusercontent.com", "usercontent.google.com",
         })

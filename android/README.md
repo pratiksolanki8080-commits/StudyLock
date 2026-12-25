@@ -12,7 +12,7 @@ This is the native Android accountability companion for a Windows StudyLock sess
 6. Scan the Windows QR code, open the pairing page, and tap **Open Android companion**.
 7. Tap **Choose apps or pin screen** and open **Allowed apps**. Search and check the apps you need. Confirm with **Done**.
 
-8. Fill in allowed sites and exceptions if needed. Tap **Next**. Set and repeat a unique session password (6–128 characters). Tap **Start focus**.
+8. Fill in allowed sites and exceptions if needed. Tap **Next**. On first use, set and repeat a unique exit password (6–128 characters). Later sessions reuse it. Choose **Change saved exit password** before starting and verify the old password to change it.
 
 ### Optional uninstall guard
 
@@ -22,7 +22,7 @@ Android normally requires deactivating a device administrator before uninstallin
 
 **Recovery:** If the process was stopped or the timer cannot finish, search Android Settings for **Device admin apps**, choose **StudyLock uninstall guard** and deactivate. This also works before uninstalling or updating a debug build. Do not rely on this feature to prevent force-stop or removal by the device owner.
 
-### Offline protection (1.3 preview 6)
+### Offline protection
 
 Use the installed Android app and start **Study list** with Accessibility enabled. Wait for **PC connected**. A QR browser tab alone cannot block apps.
 
@@ -35,7 +35,7 @@ Use the installed Android app and start **Study list** with Accessibility enable
 
 ### Strict Study list
 
-Use **Unlock with password** to end early, even if the PC connection drops. A study partner can set the password for you with your consent. A normal end signal from the PC releases the session automatically. The verifier is stored locally and cleared at session end. Losing connectivity can prevent the end signal arriving, so keep the password available. The phone owner can still disable Accessibility, disconnect the VPN or stop the app in Android Settings. The Windows timer may pause.
+Use **Unlock with password** to end early, even if the PC connection drops. A study partner can set the password for you with your consent. A normal end signal from the PC releases the session automatically. The active copy is cleared at session end. A separate salted verifier stays on this phone for future sessions. Losing connectivity can prevent the end signal arriving, so keep the password available. The phone owner can still disable Accessibility, disconnect the VPN or stop the app in Android Settings. The Windows timer may pause.
 
 | What you want | Allowed websites | Blocked pages | Exact pages only |
 |---|---|---|---|
@@ -58,7 +58,7 @@ Allow YouTube or Instagram if needed. Switch on **Block Reels & Shorts** and gra
 ### Choose a mode
 
 - **Study list** keeps your selected apps usable. Enable the optional StudyLock app guard in Android Accessibility, return, search for trusted apps and check their names. Home, Settings, the active keyboard and essential phone controls remain available. Unlisted launchable apps are sent Home when detected. Android may delay or miss events, especially in split screen, and some devices restrict sideloaded accessibility services.
-- **Pin StudyLock** asks Android to keep StudyLock on screen. Set a session password and confirm the Android prompt. If the panel says Screen not pinned, enable App pinning in Android Settings and tap Retry. Switching to essentials requires leaving pinning. Android controls unpinning and uninstall.
+- **Pin StudyLock** asks Android to keep StudyLock on screen. Set an exit password once and confirm the Android prompt. If the panel says Screen not pinned, enable App pinning in Android Settings and tap Retry. Switching to essentials requires leaving pinning. Android controls unpinning and uninstall.
 - **Alerts only** keeps the PC reminders without pinning or redirecting apps.
 
 For a calculator or note-taking session, turn off **Alert on screen-off movement** so picking up the phone to study does not trigger a movement alert. Review the saved choices each time. The Windows alarm configuration still applies.

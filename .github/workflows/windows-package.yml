@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build-windows:
-    if: github.ref != 'refs/heads/review/phone-study-list' || github.event_name != 'push' || github.event.head_commit.message == 'Build StudyLock preview 7'
+    if: github.ref != 'refs/heads/review/phone-study-list' || github.event_name != 'push' || github.event.head_commit.message == 'Validate StudyLock v1.3.0'
     runs-on: windows-latest
     steps:
       - name: Check out repository
@@ -156,7 +156,7 @@ jobs:
         run: ./tools/sign_windows.ps1 -Target "installer/Output/StudyLockSetup.exe"
 
       - name: Install, interrupt, recover and uninstall on the hosted runner
-        if: github.ref == 'refs/heads/review/phone-study-list'
+        if: github.event_name != 'pull_request'
         timeout-minutes: 6
         run: python tools/smoke_installer.py
 

@@ -7,6 +7,7 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 internal object SessionPassword {
+    const val SAVED = "saved_exit_verifier"
     const val KEY = "exit_verifier"
 
     private fun derive(password: CharArray, salt: ByteArray): ByteArray {

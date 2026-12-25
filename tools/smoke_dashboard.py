@@ -27,10 +27,19 @@ def main():
             # Exercise only configuration assembly. Never import the session runner.
             app._vars["network_off"].set(True)
             app.demo_mode = False
+            with patch("studylock.pro_ui.messagebox.askokcancel", return_value=True):
+                app._add_youtube()
+            with patch("studylock.pro_ui.simpledialog.askstring", side_effect=["demo-only"]*2):
+                app._manage_password()
+            from studylock.pro_ui import _read_preferences
+            saved = _read_preferences()
+            assert "brave.exe" in saved["allowed_apps"] and "youtube.com" in saved["allowed_sites"]
+            assert "demo-only" not in str(saved) and saved["exit_record"]
             with patch.object(app, "_save_preferences"), patch.object(app.root, "destroy"), \
                     patch("studylock.pro_ui.messagebox.askokcancel", return_value=True), \
                     patch("studylock.pro_ui.messagebox.showerror", side_effect=AssertionError):
                 app._start_session()
+            assert app.session["pw_hash"] == saved["exit_record"]
             for name in ("use_family_dns", "use_proxy", "blocked_domains",
                          "custom_blocked_domains", "extra_hosts_lines"):
                 assert not app.session[name], name

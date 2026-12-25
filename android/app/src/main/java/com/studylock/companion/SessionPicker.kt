@@ -138,6 +138,16 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
     note(if (guard.isEnabled)
         "Optional Android Device Admin. Deactivate before uninstalling. Turn off anytime in Settings. No wipe or screen lock permissions. Not used in Alerts only."
         else "Device Admin is unavailable on this phone.")
+    if (prefs.contains(SessionPassword.SAVED)) {
+        button("Change saved exit password").setOnClickListener {
+            val current = prefs.getString(SessionPassword.SAVED, null) ?: return@setOnClickListener
+            passwordDialog(current, changing = true) {
+                passwordDialog(null, changing = true) {
+                    Toast.makeText(this, "Exit password updated", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     var minutes = prefs.getInt("offline_minutes", 60)
     val backup = button("Offline backup  ·  $minutes min")
     backup.setOnClickListener {
@@ -245,9 +255,9 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
     }
     pin.setOnClickListener {
         AlertDialog.Builder(this).setTitle("Pin this screen?")
-            .setMessage("You cannot switch to allowed apps while pinned. Choose a password to end monitoring early, then confirm Android’s pin prompt. Android still controls unpinning.")
-            .setPositiveButton("Set password") { _, _ ->
-                passwordDialog(null) { launch(StudyRules.PIN, it) }
+            .setMessage("You cannot switch to allowed apps while pinned. Your saved password will be used for early exit. Set one if prompted, then confirm Android’s pin prompt. Android still controls unpinning.")
+            .setPositiveButton("Continue") { _, _ ->
+                useExitPassword { launch(StudyRules.PIN, it) }
             }.setNegativeButton("Back", null).show()
     }
     fun entries(field: EditText): Set<String>? {
@@ -277,7 +287,7 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
             return@setOnClickListener
         }
         val next = {
-            if (dialog.isShowing) passwordDialog(null) { launch(StudyRules.LIST, it, allow to block) }
+            if (dialog.isShowing) useExitPassword { launch(StudyRules.LIST, it, allow to block) }
         }
         if (offline.isChecked) requestReaderNetwork(next) else next()
     }

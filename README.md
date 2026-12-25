@@ -23,13 +23,7 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 **[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
 
-**Android preview 6 · Offline protection** — [Download APK (291 KB)](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview6/StudyLock-Android.apk?download=1) · [Checksum](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/android-1.3-preview6/SHA256SUMS.txt)
-
-Start **Study list** in the installed app and wait for **PC connected**. If the laptop sleeps, shuts down or loses Wi-Fi, the phone keeps blocking unlisted apps for the remaining countdown. Flowtime and sessions without a first sync use your chosen offline backup duration. [How offline protection works](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview6/android/README.md#offline-protection-13-preview-6)
-
-**Windows preview 5** · [Windows installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLockSetup.exe?download=1) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock.exe?download=1) · [Portable ZIP with recovery](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/StudyLock-Portable-Windows.zip?download=1) · [Checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/download/studylock-1.3-preview5/SHA256SUMS.txt)
-
-Choose one Windows preview for Gemini and ChatGPT uploads. Windows preview 5 works with Android preview 6. Use both for the updated pairing behavior. Preview Windows builds are unsigned. Android is debug-signed. Finish your session and note your settings before removing an older APK if Android rejects the update. Uninstalling clears app data.
+**Updating from a preview?** Finish your session first. Windows may show an unsigned publisher warning. If Android reports a signing conflict, record your settings before uninstalling. Uninstalling clears saved passwords and lists.
 
 **Choose one Windows download.** The Android app is optional. [View the latest release](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest) or [download SHA-256 checksums](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/SHA256SUMS.txt).
 
@@ -52,6 +46,13 @@ These are actual desktop views captured with sample data on a virtual Linux disp
 
 **Try it with sample data.** Open **StudyLock Demo** in the Windows Start menu after installing. You can explore every tab and try saving a weekly card. The demo uses temporary storage and disables real sessions. If you use the standalone EXE, run `StudyLock.exe --demo`.
 
+## Saved settings
+
+- **Windows** · Open **Protection → Set exit password**. Use **Change or remove exit password** with your current password to edit it. Windows remembers your application and website lists when you start a session or close the dashboard normally.
+- **Android** · Set the exit password once in Study list or Pin mode. Before your next session, tap **Change saved exit password** in the Study list dialog to change it. Study list reuses your last started app and site selections. Passwords stay separate on each device. Keep yours available, especially if the PC goes offline.
+- **YouTube shortcut** · Open **Websites & apps → Add YouTube in Brave**. This allows Brave windows and its shortcut launcher, removes YouTube from Always block and enables video delivery hosts. It cannot distinguish the installed shortcut from normal Brave tabs. Keep strict website filtering on for other sites. Blocked keywords and explicit rules still apply.
+- **Offline phone protection** · Once paired, the phone continues its countdown during a PC outage. [Offline timer and optional uninstall guard](android/README.md#optional-uninstall-guard).
+
 ## First session
 
 1. Save open work. StudyLock can close apps on your blocklist. Open **Websites & apps** and allow the tools you need.
@@ -70,7 +71,7 @@ If the app opens but cannot connect, check **Allowed websites** separately. For 
 
 ### Study with Gemini or ChatGPT on Windows
 
-Add `gemini.google.com` and/or `chatgpt.com` under **Websites & apps → Allowed websites**. Add your browser EXE under **Allowed applications**. Restart the browser after starting a fresh session to open new proxy connections. The preview includes supporting API, upload and image hosts, some shared with other services. Explicit blocked domains and keywords still take priority. The text-only Android Study Reader cannot run interactive chat sites.
+Add `gemini.google.com` and/or `chatgpt.com` under **Websites & apps → Allowed websites**. Add your browser EXE under **Allowed applications**. Restart the browser after starting a fresh session to open new proxy connections. StudyLock includes supporting API, upload and image hosts, some shared with other services. Explicit blocked domains and keywords still take priority. The text-only Android Study Reader cannot run interactive chat sites.
 
 With Windows apps allowed, the focus window minimizes once when the APK connects. Use **Alt+Tab** to switch apps or **Use study apps** to minimize again. Android pinning affects the phone only. To use other apps on Android choose **Study list**. Movement alerts are opt-in each session. Stopping the APK or losing Wi-Fi can pause the PC timer even if the pairing tab is open. StudyLock cannot distinguish uninstall from connection loss.
 
@@ -102,9 +103,9 @@ After installation, launch it from the desktop shortcut or Start menu. You do no
 5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
 6. Scan the QR code with the phone camera and open the browser page.
 7. Tap **Open Android companion**.
-8. In the preview, tap **Choose apps or pin screen**. Use **Study list** for allowed apps or **Pin StudyLock instead** for one screen. Set a password for early exit. The stable APK requests pinning when you start monitoring.
+8. Tap **Choose apps or pin screen**. Use **Study list** for allowed apps or **Pin StudyLock instead** for one screen. Set a password for early exit. Only Pin mode requests screen pinning.
 
-**Preview permissions.** Choosing Gemini also enables the Google app, including Search. The optional Shorts and Reels service needs Accessibility screen access to detect player controls in YouTube and Instagram. Detection runs locally and varies by app version. [Preview privacy guide](https://github.com/pratiksolanki8080-commits/StudyLock/blob/android-1.3-preview6/PRIVACY.md)
+**Optional permissions.** Choosing Gemini also enables the Google app, including Search. The optional Shorts and Reels service needs Accessibility screen access to detect player controls in YouTube and Instagram. Detection runs locally and varies by app version. [Privacy guide](PRIVACY.md)
 
 ### Android accountability alerts
 
@@ -118,7 +119,7 @@ When enabled in the desktop app, the Android companion can:
 
 The default voice reminders are neutral: **“Return to StudyLock.”** and **“Your focus session is still running. Return to StudyLock.”** You can customise both lines, the alert interval, voice and vibration in the desktop app. Sound loudness is still bounded by the phone's TTS/audio settings and vibration hardware; the app does not silently override the phone's system volume.
 
-**Important Android limitation:** the preview requests pinning only in Pin mode. Study list uses optional Accessibility to return unlisted apps Home and limits websites inside Study Reader. Android may show its own confirmation and a normal pinned app can still be unpinned by the device owner. The app cannot silently prevent Usage Access from being revoked, force-stop, uninstall or entry to system Settings. Fully enforced Lock Task mode requires the phone to be deliberately provisioned as a device-owner/dedicated device; this ordinary consumer APK does not claim that authority. For more reliable background monitoring, open Android's battery-optimisation settings and set StudyLock to **Unrestricted** / **Don't optimise** where the manufacturer provides that option. Android and OEM power management can still impose limits.
+**Important Android limitation:** StudyLock requests pinning only in Pin mode. Study list uses optional Accessibility to return unlisted apps Home and limits websites inside Study Reader. Android may show its own confirmation and a normal pinned app can still be unpinned by the device owner. The app cannot silently prevent Usage Access from being revoked, force-stop, uninstall or entry to system Settings. Fully enforced Lock Task mode requires the phone to be deliberately provisioned as a device-owner/dedicated device; this ordinary consumer APK does not claim that authority. For more reliable background monitoring, open Android's battery-optimisation settings and set StudyLock to **Unrestricted** / **Don't optimise** where the manufacturer provides that option. Android and OEM power management can still impose limits.
 
 ## Phone pairing: browser mode
 
@@ -199,9 +200,9 @@ StudyLock aims to create meaningful friction and enforce the rules it can contro
 
 ## Recovery and safety
 
-**Recovery changes under review** · The older downloads above do not include these changes. In the review build, reopening an interrupted session offers **Yes** to end it and attempt network recovery without a phone, or **No** to resume. If you resume, open **Phone QR → Refresh QR** and scan the current code. A link from before the restart will expire. Use Emergency Restore if the window is inaccessible.
+**After a crash or shutdown** · Reopening an interrupted session offers **Yes** to end it and attempt network recovery without a phone, or **No** to resume. If you resume, open **Phone QR → Refresh QR** and scan the current code. A link from before the restart will expire. Use Emergency Restore if the window is inaccessible.
 
-The review build flushes new recovery records to disk before applying the corresponding restrictions. It refuses to re-enable its local proxy if the original proxy backup is missing or invalid. The Windows installer test simulates a process crash with network blocking off. It does not verify recovery from physical power loss.
+StudyLock flushes new recovery records to disk before applying the corresponding restrictions. It refuses to re-enable its local proxy if the original proxy backup is missing or invalid. The Windows installer test simulates a process crash with network blocking off. It does not verify recovery from physical power loss.
 
 Use the normal end-session flow whenever possible. StudyLock saves proxy and DNS backups under:
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+from studylock.passwords import matches
 import math
 import ntpath
 import os
@@ -1184,7 +1185,7 @@ class StudyOverlay:
             def confirm_end() -> None:
                 if self.pw_hash:
                     entered = pw_entry_ref[0].get() if pw_entry_ref else ""
-                    if hash_pw(entered) != self.pw_hash:
+                    if not matches(entered, self.pw_hash):
                         err_lbl_ref[0].config(text="Incorrect password.")
                         return
                 gate_alive[0] = False

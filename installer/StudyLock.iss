@@ -1,6 +1,6 @@
 ; StudyLock Windows installer
 #define AppName "StudyLock"
-#define AppVersion "1.3.0-preview7"
+#define AppVersion "1.3.0"
 #define AppPublisher "StudyLock"
 #define AppExeName "StudyLock.exe"
 

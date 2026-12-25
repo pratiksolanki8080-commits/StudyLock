@@ -11,15 +11,20 @@ import android.widget.TextView
 import kotlin.concurrent.thread
 
 /** Each dialog authenticates only the session for which it opened. */
-internal fun MainActivity.passwordDialog(existing: String?, done: (String) -> Unit) {
+internal fun MainActivity.passwordDialog(existing: String?, changing: Boolean = false, done: (String) -> Unit) {
     val setup = existing == null
+    val prefs = focusPrefs()
+    val prior = prefs.getString(SessionPassword.SAVED, null)
+    val sessionId = prefs.getString("session_id", null)
+    val active = !setup && !changing
     val pad = (20 * resources.displayMetrics.density).toInt()
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(pad, pad / 2, pad, 0)
     }
     body.addView(TextView(this).apply {
-        text = if (setup) "Use 6–128 characters. You can ask a study partner to set it. Only needed to stop early. If the PC disconnects, the phone timer continues."
+        text = if (setup) "Use 6–128 characters. This phone will remember your exit password for future study sessions."
+            else if (changing) "Enter the current password before changing it."
             else "Enter this session’s password to stop monitoring and restore app access. Your PC timer may pause."
     })
     fun field(label: String) = EditText(this).apply {
@@ -30,10 +35,10 @@ internal fun MainActivity.passwordDialog(existing: String?, done: (String) -> Un
         filters = arrayOf(InputFilter.LengthFilter(128))
         body.addView(this)
     }
-    val first = field("Session password")
+    val first = field(if (setup) "New exit password" else "Current password")
     val again = if (setup) field("Repeat password") else null
-    val action = if (setup) "Start focus" else "End monitoring"
-    val dialog = AlertDialog.Builder(this).setTitle(if (setup) "Set exit password" else "End early?")
+    val action = if (changing) (if (setup) "Save" else "Continue") else if (setup) "Start focus" else "End monitoring"
+    val dialog = AlertDialog.Builder(this).setTitle(if (changing) "Change exit password" else if (setup) "Set exit password" else "End early?")
         .setView(body).setNegativeButton("Cancel", null).setPositiveButton(action, null).create()
     dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     dialog.show()
@@ -62,12 +67,15 @@ internal fun MainActivity.passwordDialog(existing: String?, done: (String) -> Un
             runOnUiThread {
                 if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
                 val verified = result.getOrNull()
-                val prefs = focusPrefs()
-                if (setup == prefs.getBoolean("monitoring_active", false) ||
-                    (!setup && prefs.getString(SessionPassword.KEY, null) != existing)) {
+                if (active != prefs.getBoolean("monitoring_active", false) ||
+                    prefs.getString(SessionPassword.SAVED, null) != prior ||
+                    (active && (prefs.getString("session_id", null) != sessionId ||
+                        prefs.getString(SessionPassword.KEY, null) != existing)) ||
+                    (changing && !setup && existing != prior)) {
                     dialog.dismiss()
                 } else if (verified != null) {
                     dialog.dismiss()
+                    if (setup) prefs.edit().putString(SessionPassword.SAVED, verified).apply()
                     done(verified)
                 } else {
                     first.isEnabled = true
@@ -80,4 +88,12 @@ internal fun MainActivity.passwordDialog(existing: String?, done: (String) -> Un
             }
         }
     }
+}
+
+
+internal fun MainActivity.useExitPassword(done: (String) -> Unit) {
+    val prefs = focusPrefs()
+    if (prefs.getBoolean("monitoring_active", false)) return
+    val saved = prefs.getString(SessionPassword.SAVED, null)
+    if (saved == null) passwordDialog(null, done = done) else done(saved)
 }
