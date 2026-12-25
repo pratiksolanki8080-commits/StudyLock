@@ -63,6 +63,7 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             // Only the service can mark the paired session complete.
             if (focusPrefs().getBoolean("monitoring_active", false)) return
+            tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1200L)
             runCatching { stopLockTask() }
             if (::statusLine.isInitialized) {
                 statusLine.text = "Focus session completed · phone monitoring stopped"
@@ -124,6 +125,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         val prefs = focusPrefs()
+        if (!guardRequested() && adminEnabled()) releaseAdmin()
         if (prefs.getBoolean("monitoring_active", false)) {
             if (prefs.clock().expired(android.os.SystemClock.elapsedRealtime(), bootCounter())) {
                 finishPhoneSession()
@@ -381,6 +383,15 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 71) {
+            if (!guardRequested()) releaseAdmin()
+            if (!adminEnabled()) {
+                focusPrefs().edit().remove("request_admin").apply()
+                Toast.makeText(this, "Uninstall guard off. Your study timer continues.", Toast.LENGTH_LONG).show()
+            }
+            refreshStatus()
+            return
+        }
         if (requestCode != 54) return
         val ready = networkConsent
         networkConsent = null
@@ -402,12 +413,17 @@ class MainActivity : Activity() {
             .apply()
         runCatching { startForegroundService(service) }.onFailure {
             prefs.endSession()
+            releaseAdmin()
             Toast.makeText(this, "Could not start monitoring. Please try again.", Toast.LENGTH_LONG).show()
             refreshStatus()
             return
         }
         refreshStatus()
         tools.postDelayed({ if (!isDestroyed && !isFinishing) refreshStatus() }, 1000L)
+        if (guardRequested() && !adminEnabled()) {
+            if (askForAdmin()) return
+            Toast.makeText(this, "Uninstall guard unavailable. Monitoring continues.", Toast.LENGTH_LONG).show()
+        }
         if (focusPrefs().getString("focus_mode", "") == StudyRules.PIN) requestScreenPinning()
     }
 
@@ -418,7 +434,17 @@ class MainActivity : Activity() {
         tools.removeCallbacks(timerTick)
         clockView = null
         tools.removeAllViews()
-        if (!active) return
+        if (!active) {
+            if (adminEnabled()) {
+                val notice = card(tools, "Device Admin still active",
+                    "Android may take a moment to deactivate it. You can also open Settings → Device admin apps.")
+                notice.addView(actionButton("Deactivate StudyLock", sage) {
+                    releaseAdmin()
+                    tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1000L)
+                })
+            }
+            return
+        }
         val prefs = focusPrefs()
         val mode = prefs.getString("focus_mode", "")
         val title = when (mode) {
@@ -438,6 +464,15 @@ class MainActivity : Activity() {
         fun add(caption: String, action: () -> Unit) {
             panel.addView(actionButton(caption, Color.rgb(39, 58, 44), action),
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        if (adminEnabled()) {
+            add("Uninstall guard on · turn off") {
+                releaseAdmin()
+                Toast.makeText(this, "Deactivation requested. Check Settings → Device admin apps if still active.", Toast.LENGTH_LONG).show()
+                tools.postDelayed({ if (!isDestroyed) refreshStatus() }, 1000L)
+            }
+        } else if (mode != StudyRules.ALERT) {
+            panel.addView(label("Uninstall guard off", 13f, muted))
         }
         if (mode == StudyRules.PIN && !pinned()) {
             add("Retry screen pinning") {
@@ -467,8 +502,7 @@ class MainActivity : Activity() {
                 }.show()
         }
         fun endEarly() {
-            prefs.endSession()
-            stopService(Intent(this, CompanionService::class.java))
+            finishPhoneSession()
             runCatching { stopLockTask() }
             refreshStatus()
         }

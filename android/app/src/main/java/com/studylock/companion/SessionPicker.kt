@@ -133,6 +133,11 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
     ).map { it.activityInfo.packageName }.toSet()
     var apps = ((prefs.getStringSet("focus_apps", emptySet()).orEmpty() -
         (browserPackages() - PhonePolicy.GEMINI)) + required).intersect(installed)
+    val guard = option("Uninstall guard · this session", false)
+    guard.isEnabled = adminAvailable()
+    note(if (guard.isEnabled)
+        "Optional Android Device Admin. Deactivate before uninstalling. Turn off anytime in Settings. No wipe or screen lock permissions. Not used in Alerts only."
+        else "Device Admin is unavailable on this phone.")
     var minutes = prefs.getInt("offline_minutes", 60)
     val backup = button("Offline backup  ·  $minutes min")
     backup.setOnClickListener {
@@ -225,6 +230,7 @@ internal fun MainActivity.chooseSession(start: (String?) -> Unit) {
             .putBoolean("block_feeds", feeds.isChecked)
             .putBoolean("pause_selected", strict.isChecked)
             .putStringSet("session_essentials", required.intersect(installed))
+        edit.putBoolean("request_admin", guard.isChecked && mode != StudyRules.ALERT)
         edit.putInt("offline_minutes", minutes).putString("focus_mode", mode).putBoolean("motion_enabled", motion.isChecked)
             .putBoolean("reader_only", rules != null && offline.isChecked)
             .putInt("interruptions", 0).apply()

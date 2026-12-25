@@ -14,6 +14,14 @@ This is the native Android accountability companion for a Windows StudyLock sess
 
 8. Fill in allowed sites and exceptions if needed. Tap **Next**. Set and repeat a unique session password (6–128 characters). Tap **Start focus**.
 
+### Optional uninstall guard
+
+In **Choose apps or pin screen**, turn on **Uninstall guard · this session** before starting Study list or Pin mode. Approve the Android Device Admin prompt if you want the extra step. Declining it leaves the session running with the guard off. Alerts only does not use admin. Unsupported phones may disable the switch.
+
+Android normally requires deactivating a device administrator before uninstalling it. StudyLock requests no admin policies (no wipe, password change or screen lock). Check the active session panel for the actual status. Tap **Uninstall guard on · turn off** at any time. StudyLock requests deactivation after a normal end, offline expiry or password exit. Android may take a moment.
+
+**Recovery:** If the process was stopped or the timer cannot finish, search Android Settings for **Device admin apps**, choose **StudyLock uninstall guard** and deactivate. This also works before uninstalling or updating a debug build. Do not rely on this feature to prevent force-stop or removal by the device owner.
+
 ### Offline protection (1.3 preview 6)
 
 Use the installed Android app and start **Study list** with Accessibility enabled. Wait for **PC connected**. A QR browser tab alone cannot block apps.

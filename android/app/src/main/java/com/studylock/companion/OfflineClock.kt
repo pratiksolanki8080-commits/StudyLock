@@ -63,6 +63,7 @@ internal fun Context.expireOfflineSession(): Boolean {
 
 internal fun Context.finishPhoneSession() {
     focusPrefs().endSession()
+    releaseAdmin()
     sendBroadcast(android.content.Intent(CompanionService.ACTION_SESSION_ENDED).setPackage(packageName))
     stopService(android.content.Intent(this, CompanionService::class.java))
 }

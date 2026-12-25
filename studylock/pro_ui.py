@@ -1831,6 +1831,8 @@ class StudyLockDesktopApp:
         self.root.destroy()
 
     def run(self) -> dict | None:
+        from studylock.instance import listen
+        listen(self.root, self._restore_from_tray)
         self.root.mainloop()
         return self.session
 

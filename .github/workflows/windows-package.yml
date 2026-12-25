@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build-windows:
-    if: github.ref != 'refs/heads/review/phone-study-list' || github.event_name != 'push' || github.event.head_commit.message == 'Build StudyLock preview 5'
+    if: github.ref != 'refs/heads/review/phone-study-list' || github.event_name != 'push' || github.event.head_commit.message == 'Build StudyLock preview 7'
     runs-on: windows-latest
     steps:
       - name: Check out repository
@@ -51,6 +51,17 @@ jobs:
             $errors | ForEach-Object { Write-Error $_.Message }
             throw "Emergency recovery script has PowerShell syntax errors."
           }
+
+      - name: Verify single-instance handoff on Windows
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import subprocess, sys
+          from studylock import instance
+          assert instance.claim()
+          subprocess.run([sys.executable, "-c", "from studylock import instance; assert not instance.claim()"], check=True)
+          assert instance._kernel.WaitForSingleObject(instance._event, 2000) == 0
+          PYTHON
 
       - name: Exercise demo and desktop navigation
         run: python tools/smoke_dashboard.py

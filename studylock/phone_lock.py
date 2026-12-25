@@ -596,6 +596,14 @@ class PhoneLockServer:
             "parking_lot": [],
         }
 
+    def refresh_pairing_address(self) -> None:
+        # The listener already uses all interfaces. Re-read DHCP after sleep
+        # without changing the token and disconnecting a valid APK.
+        address = get_lan_ip()
+        if address != "127.0.0.1":
+            self.lan_ip = address
+            self.url = f"http://{address}:{self.port}/?t={self.token}"
+
     def start(self) -> tuple[bool, str]:
         try:
             self._firewall_added = add_firewall_rule(self.port)
@@ -636,7 +644,11 @@ class PhoneLockServer:
                         if not self._check_token():
                             self.send_response(403)
                             self.end_headers()
-                            self.wfile.write(b"Scan the current QR code from StudyLock on your PC.")
+                            self.wfile.write(
+                            b"This pairing link has expired. Close this tab. On the PC, reopen "
+                            b"StudyLock, click Phone QR and scan the code now displayed. "
+                            b"If the desktop is stuck, use StudyLock Emergency Restore from Start."
+                        )
                             return
                         raw = _MOBILE_HTML.encode("utf-8")
                         self.send_response(200)

@@ -489,6 +489,7 @@ class StudyOverlay:
         if self._in_pill_mode:
             self._exit_pill_mode()
 
+        self.phone_lock.refresh_pairing_address()
         frame = tk.Frame(self.root, bg=CARD, padx=28, pady=22, highlightbackground=AMBER, highlightthickness=1)
         frame.place(relx=0.5, rely=0.5, anchor="center", width=500)
         self._phone_qr_frame = frame
@@ -502,7 +503,7 @@ class StudyOverlay:
         ).pack()
         tk.Label(
             frame,
-            text="Scan on the same Wi-Fi to mirror the timer. Leaving this screen is detected; Windows pauses if breach-pause is enabled.",
+            text="Scan this code on the same Wi-Fi. Old links expire after a restart. Use Refresh QR if Wi-Fi changed.",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=CARD,
@@ -602,6 +603,13 @@ class StudyOverlay:
             pady=8,
             font=("Segoe UI", 10, "bold"),
         ).pack(side="left", padx=6)
+
+        def redraw():
+            close_card(False)
+            self._open_phone_qr_card()
+
+        tk.Button(btn_row, text="Refresh QR", command=redraw, bg=INPUT, fg=SAGE,
+                  relief="flat", padx=8, pady=8).pack(side="left", padx=4)
 
         if self.require_phone_lock and not st["paired"] and not self._skipped_phone_req:
             # Give a required scan a deliberate fallback when Wi-Fi is unavailable.
@@ -2127,6 +2135,8 @@ class StudyOverlay:
                 pass
 
     def run(self) -> None:
+        from studylock.instance import listen
+        listen(self.root, self._restore_focus_window)
         if self.audio_preset and self.audio_preset != "none":
             threading.Thread(target=play_loop, args=(self.audio_preset,), daemon=True).start()
         threading.Thread(target=self._watch_loop, daemon=True).start()

@@ -29,3 +29,7 @@ End your session and confirm normal connectivity first. If recovery is incomplet
 When reporting a bug, leave out backup files, QR codes, passwords, network addresses and personal notes.
 
 The optional Study Reader adult-site filter sends approved hostnames (including redirect hosts) to Cloudflare Families over HTTPS before loading pages. Cloudflare sees your IP address and the queried domains. This check excludes paths, search terms and pairing tokens. Turn it off in the next Study list setup. The separate Android Private DNS shortcut copies the provider name only when tapped. Saving that setting routes system DNS queries to Cloudflare even after StudyLock closes. Restore your previous Android setting to undo it.
+
+## Optional Android uninstall guard
+
+Only for a session you select, StudyLock can ask Android to register a device administrator with an empty policy list. This adds a deactivation step before uninstalling. No device administrator data is sent to Windows. The switch defaults to off. Android Settings → Device admin apps → StudyLock uninstall guard lets you deactivate it at any time, including if the app stops unexpectedly.
