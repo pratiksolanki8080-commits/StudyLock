@@ -55,4 +55,27 @@ class OfflineClockTest {
             assertTrue(runCatching { OfflineClock.sync(reply, 500, 60, 3) }.isFailure)
         }
     }
+
+    @Test fun pairedPhoneOwnsDeadlineEvenAfterPcEndsOrReconnects() {
+        val snapshot = OfflineClock.sync(state(1200), 0, 60, 0)
+        val locked = OfflineClock.start(5000, 60, 4, snapshot)
+        assertEquals(1205000L, locked.deadline)
+        val detached = locked.withContact(6000, false).withContact(7000, true)
+        assertFalse(detached.online(7001))
+        assertFalse(detached.expired(1204999, 4))
+        val online = locked.withContact(1204999, false)
+        assertTrue(online.online(1205000))
+        assertTrue(online.expired(1205000, 4))
+        assertEquals(locked.deadline, online.deadline)
+        assertTrue(locked.expired(5001, 5))
+    }
+
+    @Test fun standaloneAndFlowtimeUseChosenDurationOnce() {
+        for (snapshot in listOf(null, OfflineClock.sync(state(300, "flowtime"), 0, 1, 0))) {
+            val clock = OfflineClock.start(1000, 25, 2, snapshot)
+            assertEquals(1501000L, clock.deadline)
+            assertFalse(clock.expired(1500999, 2))
+            assertTrue(clock.withContact(1500999, false).expired(1501000, 2))
+        }
+    }
 }

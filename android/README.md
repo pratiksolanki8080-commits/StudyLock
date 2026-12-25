@@ -1,6 +1,6 @@
 # StudyLock Android companion
 
-This is the native Android accountability companion for a Windows StudyLock session. It is built by the **Android companion APK** GitHub Actions workflow and is distributed as a direct APK download from GitHub Releases.
+StudyLock runs on Android independently or paired to Windows. It is built by the **Android companion APK** GitHub Actions workflow and is distributed as a direct APK download from GitHub Releases.
 
 ## Install and pair
 
@@ -8,7 +8,7 @@ This is the native Android accountability companion for a Windows StudyLock sess
 2. Install it on an Android 8.0 (API 26) or newer phone.
 3. Open StudyLock and grant Usage Access and notification permission.
 4. For reliable background monitoring, set battery use to **Unrestricted** / **Don't optimise**, where your manufacturer provides that setting.
-5. Start a Windows focus session with the QR phone companion enabled.
+5. Tap **Start without PC** and choose a duration to go straight to Study list. For pairing instead, start a Windows focus session with the QR phone companion enabled.
 6. Scan the Windows QR code, open the pairing page, and tap **Open Android companion**.
 7. Tap **Choose apps or pin screen** and open **Allowed apps**. Search and check the apps you need. Confirm with **Done**.
 
@@ -24,18 +24,18 @@ Android normally requires deactivating a device administrator before uninstallin
 
 ### Offline protection
 
-Use the installed Android app and start **Study list** with Accessibility enabled. Wait for **PC connected**. A QR browser tab alone cannot block apps.
+Start **Study list** with the Accessibility app guard enabled. A browser tab and Alerts only cannot block apps. Study list remembers allowed apps, allowed websites and blocked paths across sessions. Clearing app storage or uninstalling removes these settings.
 
-- If Windows shuts down, sleeps or loses Wi-Fi, the phone continues its last synced countdown using Android elapsed time, including sleep. The phone marks the PC offline after eight seconds without a valid update. Changing the phone clock does not shorten it.
-- For Flowtime or a missing first sync, set **Offline backup** before starting (15–240 minutes, default 60). Flowtime uses the limit from the last contact. The fallback does not replace a synced countdown.
-- Returning to the same live PC session automatically updates the timer. The PC may have paused. A restarted PC may issue a different pairing link. In that case the phone keeps its local timer. Use your session password and pair again if needed.
-- Normal PC completion, local offline expiry or your session password ends protection. Alerts only does not block apps. Android still controls unpinning, force-stop, uninstall and Accessibility. Rebooting the phone invalidates elapsed time and clears the session on the next check.
+- **Start without PC** needs no QR or local network. Choose 5–240 minutes. Flowtime and offline fallback also use this local duration.
+- For a paired countdown, check the time shown in the picker. The phone takes the remaining duration at pairing and starts its own timer when you confirm. The timer uses Android elapsed time, including sleep.
+- PC shutdown, early exit, disconnection, pauses, extensions and reconnection cannot move that deadline. A Windows end signal detaches the phone. The two timers can finish at different times. If Windows still requires monitoring, pair again or use the Windows recovery options.
+- Study list and Pin mode end locally on expiry or password exit. Android still controls unpinning, force-stop, uninstall and Accessibility. Phone reboot invalidates elapsed time and clears the session on the next check.
 
 **Quick check:** Pair a five-minute countdown, allow Calculator and wait for PC connected. Shut the laptop down. After ten seconds verify that Calculator opens, an unlisted app returns Home and the timer still counts down. Confirm offline expiry, then repeat with an early password exit.
 
 ### Strict Study list
 
-Use **Unlock with password** to end early, even if the PC connection drops. A study partner can set the password for you with your consent. A normal end signal from the PC releases the session automatically. The active copy is cleared at session end. A separate salted verifier stays on this phone for future sessions. Losing connectivity can prevent the end signal arriving, so keep the password available. The phone owner can still disable Accessibility, disconnect the VPN or stop the app in Android Settings. The Windows timer may pause.
+Use **Unlock with password** to end early, even if the PC connection drops. A study partner can set the password for you with your consent. A PC end signal leaves the independent phone timer running. The active copy is cleared at session end. A separate salted verifier stays on this phone for future sessions. Keep the password available for early exit. The phone owner can still disable Accessibility, disconnect the VPN or stop the app in Android Settings. The Windows timer may pause.
 
 | What you want | Allowed websites | Blocked pages | Exact pages only |
 |---|---|---|---|
@@ -74,14 +74,14 @@ Use **Park a thought on PC** to send a short note over the paired Wi-Fi connecti
 1. Try a calculator and an unlisted browser. Verify only the latter redirects and increments the attempt counter.
 2. Check the reader with approved and unlisted links, cross-host redirects and a screen rotation.
 3. Test dialer, keyboard, Home, Settings and the exit button. Revoke the guard and check the disconnected status.
-4. Check a wrong password, correct password and normal Windows completion. Verify a later alerts-only session does not enforce the saved list.
+4. Check a wrong password, correct password and continued protection on early Windows completion. Verify a later alerts-only session does not enforce the saved list.
 5. Check Internet Archive path exclusions with tracking parameters. Test exact pages and verify different hosts stay blocked.
 6. Test VPN consent denial and revocation, IPv4 and IPv6 blocking in a selected browser-capable app, continued PC sync and reader access. Confirm normal app networking returns on session end.
 
 7. Check locked essential rows, launch Gemini with the extra pause off and try Google Search. Confirm a regular YouTube lesson and Instagram messages stay accessible. Test both video feeds, then disable the feature and try again.
 8. Decline the Android pin prompt, retry and confirm. Verify password exit and normal PC completion release the pin.
 
-The PC and phone should be connected to the same Wi-Fi/LAN. Windows controls the timer while connected.
+Paired mode needs the same Wi-Fi/LAN for live status. The phone controls its own deadline.
 
 ## What it monitors
 

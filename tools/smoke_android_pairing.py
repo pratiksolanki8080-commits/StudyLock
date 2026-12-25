@@ -13,13 +13,26 @@ PACKAGE = "com.studylock.companion"
 
 
 class Desktop(BaseHTTPRequestHandler):
+    end_pc = threading.Event()
+    end_seen = threading.Event()
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"ok":true}')
+
+
     def do_GET(self):
         if self.path == "/api/state?t=stale":
             self.send_error(403)
         elif self.path == "/api/state?t=fresh":
             now = time.time()
-            data = json.dumps(dict(ok=True, ended=False, mode="countdown",
-                                   now_unix=now, end_unix=now+900)).encode()
+            ended = self.end_pc.is_set()
+            if ended:
+                self.end_seen.set()
+            data = json.dumps(dict(ok=True, ended=ended, mode="countdown",
+                                   now_unix=now, end_unix=now if ended else now+30)).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -71,7 +84,24 @@ def main():
             open_link("fresh")
             switch = find("Uninstall guard")
             assert switch.get("checked") == "false" and switch.get("enabled") == "true"
-            find("Cancel", tap=True)
+            find("Alerts only", tap=True)
+            find("Start", tap=True)
+            find("PC connected")
+            Desktop.end_pc.set()
+            assert Desktop.end_seen.wait(10), "PC end signal never delivered"
+            find("Independent phone timer")
+            # The PC sent ended=true and zero remaining seconds. Expiry must
+            # still be automatic at the original Android deadline.
+            time.sleep(31)
+            find("Start without PC", tap=True)
+            find("Phone timer")
+            find("Alerts only", tap=True)
+            find("Start", tap=True)
+            find("Independent phone timer")
+            find("End phone monitoring", tap=True)
+            find("End monitoring", tap=True)
+            find("Start without PC")
+            print("PC end ignored, local expiry and phone-only session passed")
         finally:
             server.shutdown()
     open_link("offline")

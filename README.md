@@ -23,7 +23,7 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 **[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
 
-**Windows v1.3.1** includes Quick add. Android is unchanged from v1.3.0. If it is installed, keep it and your saved settings.
+**Android v1.3.2** · Tap **Start without PC** for a phone-only timer. Choose **Study list** and enable the Accessibility app guard to block unlisted apps. Alerts only gives reminders.
 
 **Updating from a preview?** Finish your session first. Windows may show an unsigned publisher warning. If Android reports a signing conflict, record your settings before uninstalling. Uninstalling clears saved passwords and lists.
 
@@ -54,7 +54,7 @@ These are actual desktop views captured with sample data on a virtual Linux disp
 - **Android** · Set the exit password once in Study list or Pin mode. Before your next session, tap **Change saved exit password** in the Study list dialog to change it. Study list reuses your last started app and site selections. Passwords stay separate on each device. Keep yours available, especially if the PC goes offline.
 - **Browser shortcuts** · Open **Websites & apps → Quick add**. Pick YouTube, Gemini, ChatGPT, Wikipedia, GitHub or Khan Academy. Choose Brave, Chrome, Microsoft Edge, Firefox, Opera, Vivaldi or **Website only**, then **Review & add**. Review any removal from Always block. **Undo** reverses the last addition before further edits.
 - **Browser limits** · A shortcut can share its process with other browser windows. Browser permissions cover all those windows, and sites are allowed across browsers. Adding a different browser keeps the old one allowed until you remove it from Allowed applications. Keep strict filtering on. A site preset adds its main domains and selected dependencies. Some embedded content or logins may need extra domains.
-- **Offline phone protection** · Once paired, the phone continues its countdown during a PC outage. [Offline timer and optional uninstall guard](android/README.md#optional-uninstall-guard).
+- **Offline phone protection** · The phone keeps the duration shown at start. Shutting down, pausing or ending the PC session cannot change it. The phone can finish before or after the PC. [Offline timer and optional uninstall guard](android/README.md#optional-uninstall-guard).
 
 ## First session
 
@@ -100,10 +100,10 @@ After installation, launch it from the desktop shortcut or Start menu. You do no
 ## Android companion APK
 
 1. Download [StudyLock-Android.apk](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk).
-2. Connect your PC and phone to the same Wi-Fi network.
+2. For optional pairing, connect your PC and phone to the same Wi-Fi network.
 3. Install the APK on your Android phone. Android may ask you to allow installation from the browser or file manager you used.
 4. Open StudyLock and grant **Usage Access**. Allow notifications so Android can show the ongoing monitoring notification.
-5. Start a Windows focus session with **Enable Wi-Fi QR phone companion**.
+5. For independent use tap **Start without PC**, choose the phone duration and skip to the Study list settings. To pair, start a Windows focus session with **Enable Wi-Fi QR phone companion**.
 6. Scan the QR code with the phone camera and open the browser page.
 7. Tap **Open Android companion**.
 8. Tap **Choose apps or pin screen**. Use **Study list** for allowed apps or **Pin StudyLock instead** for one screen. Set a password for early exit. Only Pin mode requests screen pinning.

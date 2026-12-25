@@ -4,10 +4,10 @@ Start on Windows and pair your Android phone if you want pickup reminders.
 
 ## What's New
 
-- On Windows, open **Websites & apps → Quick add**. Pick a study site and browser, check which rules change, then confirm. Select **Website only** to keep app permissions unchanged.
-- Quick add warns about blocked keywords, disabled strict filtering and conflicting rules. **Undo** restores the last change without overwriting later edits.
-- Browser permissions include normal windows. Choosing another browser does not remove the previous one. Embedded resources and logins may require additional domains.
-- Android is unchanged. Keep your existing v1.3.0 APK, saved settings and optional uninstall guard.
+- On Android tap **Start without PC** to study with a local timer and your saved app and website lists. Choose Study list and enable the Accessibility guard for app blocking.
+- A paired phone now keeps the duration shown at start. Turning off the laptop or ending Windows study early no longer unlocks the phone. Pauses and extensions on Windows do not change the phone deadline.
+- Keep your exit password available. Phone reboot, force-stop and revoked permissions can still interrupt protection.
+- Windows users can keep v1.3.1. Finish active sessions before updating. If Android rejects an update due to signing, record your lists before uninstalling. Uninstalling clears settings and passwords.
 
 ## Signing status
 
