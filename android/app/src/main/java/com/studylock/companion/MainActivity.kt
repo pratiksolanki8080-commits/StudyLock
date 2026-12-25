@@ -29,6 +29,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private lateinit var familySwitch: android.widget.Switch
     private lateinit var pairingCard: LinearLayout
+    private lateinit var pairingOptions: LinearLayout
     private lateinit var urlInput: EditText
     private lateinit var statusLine: TextView
     private var startButton: Button? = null
@@ -102,7 +103,10 @@ class MainActivity : Activity() {
         if (focusPrefs().getBoolean("monitoring_active", false)) return
         setIntent(intent)
         handlePairIntent(intent)
-        if (::urlInput.isInitialized) urlInput.setText(intent.data?.getQueryParameter("url") ?: urlInput.text.toString())
+        if (::urlInput.isInitialized && intent.data?.host == "pair") {
+            urlInput.setText(focusPrefs().getString("session_url", ""))
+            pairingOptions.visibility = android.view.View.VISIBLE
+        }
     }
 
     override fun onPause() {
@@ -217,28 +221,39 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
         brandText.addView(label("STUDYLOCK", 18f, textColor, true))
-        brandText.addView(label("ANDROID COMPANION", 9f, gold, true).apply {
+        brandText.addView(label("FOCUS TIMER", 9f, gold, true).apply {
             setPadding(0, dp(3), 0, 0)
         })
         brandRow.addView(brandText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         body.addView(brandRow)
         tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(tools)
-        val connection = card(body, "01   Pair with Windows", "Scan your PC’s QR code with your camera. Tap Open Android companion, or paste the link here.")
+        val connection = card(body, "Study on this phone", "No QR or Wi-Fi needed. Use Study list for allowed apps and websites, or Pin for one screen.")
         pairingCard = connection
+        connection.addView(actionButton("Start without PC", sage) {
+            startMonitoring(phoneOnly = true)
+        }, LinearLayout.LayoutParams(-1, dp(50)))
+        connection.addView(actionButton("Pair with Windows · optional", Color.rgb(39, 58, 44)) {
+            pairingOptions.visibility = if (pairingOptions.isShown) android.view.View.GONE else android.view.View.VISIBLE
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+        pairingOptions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (intent.data?.host == "pair") android.view.View.VISIBLE else android.view.View.GONE
+        }
+        connection.addView(pairingOptions)
+        pairingOptions.addView(label("Scan the PC code with your camera or paste its link.", 13f, muted))
         urlInput = EditText(this).apply {
             setSingleLine(true); textSize = 12f; setTextColor(textColor); setHintTextColor(muted)
             hint = "http://192.168.x.x:17891/?t=..."
             setPadding(dp(12), dp(12), dp(12), dp(12)); background = rounded(bg, 10)
             setText(getSharedPreferences("studylock", MODE_PRIVATE).getString("session_url", "") ?: "")
         }
-        connection.addView(urlInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        pairingOptions.addView(urlInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         startButton = actionButton("Start phone monitoring", sage) { startMonitoring() }
-        connection.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
+        pairingOptions.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(12) })
 
-        connection.addView(actionButton("Start without PC", Color.rgb(39, 58, 44)) {
-            startMonitoring(phoneOnly = true)
-        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+        val notes = card(body, "Parking Lot", "Keep a thought for later. Saved only on this phone.")
+        notes.addView(actionButton("Open local notes", Color.rgb(39, 58, 44)) { localNotes() })
 
         val filters = card(body, "Adult site filter", "In Study Reader, Cloudflare Families checks domain names. Unknown sites stay closed.")
         familySwitch = android.widget.Switch(this).apply {
@@ -289,6 +304,21 @@ class MainActivity : Activity() {
         body.addView(label("If the PC disconnects, the phone keeps its own timer. Use the session password to end early. Only Pin mode asks for screen pinning. On a personal phone, Android may show its own confirmation and the owner can still leave pinning or revoke permissions in system settings. Strong kiosk mode requires explicit device-owner provisioning.", 10f, gold).apply { setPadding(0, dp(18), 0, 0) })
     }
 
+    private fun localNotes() {
+        val field = EditText(this).apply {
+            hint = "Write a thought for later"
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4000))
+            setText(focusPrefs().getString("local_notes", ""))
+            minLines = 3
+            maxLines = 8
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Parking Lot · this phone")
+            .setView(field).setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                focusPrefs().edit().putString("local_notes", field.text.toString()).apply()
+            }.show()
+    }
+
     private fun hasUsageAccess(): Boolean {
         val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         return appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName) == AppOpsManager.MODE_ALLOWED
@@ -307,7 +337,7 @@ class MainActivity : Activity() {
     private fun refreshStatus() {
         if (!::statusLine.isInitialized) return
         val permissions = mutableListOf<String>()
-        if (!hasUsageAccess()) permissions.add("Usage Access missing")
+        if (!hasUsageAccess()) permissions.add("App-switch alerts need Usage Access")
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permissions.add("notifications off")
         if (!isBatteryOptimisationDisabled()) permissions.add("battery optimisation active")
         val prefs = getSharedPreferences("studylock", MODE_PRIVATE)
@@ -318,7 +348,7 @@ class MainActivity : Activity() {
         showTools(monitoring)
         urlInput.isEnabled = !monitoring
         startButton?.isEnabled = !monitoring && !checking
-        startButton?.text = if (monitoring) "Monitoring active" else "02   Choose apps or pin screen"
+        startButton?.text = if (monitoring) "Monitoring active" else "Choose apps or pin screen"
         val prefix = if (monitoring) "Monitoring active" else if (permissions.isEmpty()) "Ready" else "Needs attention"
         val pinInfo = if (pinned()) "Screen pinned" else "Screen unpinned"
         val permissionText = permissions.joinToString(" · ").ifEmpty { "permissions ready" }
@@ -353,7 +383,7 @@ class MainActivity : Activity() {
             return
         }
         if (!phoneOnly) focusPrefs().edit().putString("session_url", url).apply()
-        if (!hasUsageAccess()) {
+        if (!phoneOnly && !hasUsageAccess()) {
             Toast.makeText(this, "Grant Usage Access, then return and tap Start again.", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             return
@@ -365,7 +395,7 @@ class MainActivity : Activity() {
             return
         }
         if (phoneOnly) {
-            chooseSession(null) { verifier -> beginSession("", verifier, null) }
+            chooseSession(null, phoneOnly = true) { verifier -> beginSession("", verifier, null) }
             return
         }
         if (uri == null) return
@@ -535,6 +565,7 @@ class MainActivity : Activity() {
                 label(if (FeedGuard.connected) "✓  Reels and Shorts filter on" else "Short video filter disconnected", 14f, gold))
             if (prefs.getBoolean("family_filter", false)) panel.addView(label("✓  Adult filter on in Reader", 14f, sage))
         }
+        add("Park a thought on this phone") { localNotes() }
         if (!prefs.getString("session_url", null).isNullOrBlank()) add("Park a thought on PC") {
             val field = EditText(this).apply {
                 hint = "Remember this later"
@@ -561,7 +592,7 @@ class MainActivity : Activity() {
             val current = prefs.getString("session_id", null)
             add("End phone monitoring") {
                 android.app.AlertDialog.Builder(this).setTitle("End phone monitoring?")
-                    .setMessage("Your Windows session may pause.")
+                    .setMessage("The phone timer and reminders will stop.")
                     .setNegativeButton("Keep studying", null)
                     .setPositiveButton("End monitoring") { _, _ ->
                         if (prefs.getString("session_id", null) == current) endEarly()

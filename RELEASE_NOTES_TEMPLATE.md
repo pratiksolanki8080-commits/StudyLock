@@ -4,10 +4,10 @@ Start on Windows and pair your Android phone if you want pickup reminders.
 
 ## What's New
 
-- On Android tap **Start without PC** to study with a local timer and your saved app and website lists. Choose Study list and enable the Accessibility guard for app blocking.
-- A paired phone now keeps the duration shown at start. Turning off the laptop or ending Windows study early no longer unlocks the phone. Pauses and extensions on Windows do not change the phone deadline.
-- Keep your exit password available. Phone reboot, force-stop and revoked permissions can still interrupt protection.
-- Windows users can keep v1.3.1. Finish active sessions before updating. If Android rejects an update due to signing, record your lists before uninstalling. Uninstalling clears settings and passwords.
+- Tap **Start without PC** first. You can run a timer and use the Study list guard without pairing or granting Usage Access. App-switch alerts still need Usage Access.
+- Choose voice and vibration reminders and keep a local Parking Lot on your phone. Live web pages need internet. Website restrictions apply inside Study Reader.
+- Windows now waits for the dashboard and focus layouts before displaying them. The reported white line is still under investigation.
+- Record your lists before removing an old APK. Uninstalling clears saved settings.
 
 ## Signing status
 

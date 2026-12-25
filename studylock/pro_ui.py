@@ -119,6 +119,7 @@ class StudyLockDesktopApp:
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("green")
         self.root = ctk.CTk()
+        self.root.withdraw()
         self.root.title("StudyLock")
         self.root.geometry("1200x780")
         # Keep a sensible normal-size fallback, then maximize after Windows has
@@ -126,10 +127,6 @@ class StudyLockDesktopApp:
         # be ignored by Tk on some Windows setups).
         self.root.minsize(850, 560)
         self.root.configure(fg_color=APP_BG)
-        try:
-            self.root.state("zoomed")
-        except tk.TclError:
-            pass
         try:
             icon_path = _resource_path("assets", "StudyLock.ico")
             if icon_path.exists():
@@ -158,6 +155,8 @@ class StudyLockDesktopApp:
         self._build_workspace()
         self._build_pages()
         self.show_page("Home")
+        self.root.update_idletasks()
+        self.root.deiconify()
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         self.root.after(0, self._maximize_dashboard)
         self.root.after(180, self._maximize_dashboard)

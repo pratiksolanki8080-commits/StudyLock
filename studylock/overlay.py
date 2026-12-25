@@ -215,6 +215,7 @@ class StudyOverlay:
         self._iconify_queued = False
         self._parking_hotkey_handle = None
         self.root = tk.Tk()
+        self.root.withdraw()
         self.root.title("StudyLock · Focus session")
         self.root.geometry("1280x800")
         self.root.minsize(920, 640)
@@ -243,6 +244,8 @@ class StudyOverlay:
             self.adb_blocker._on_block = self._on_adb_block
 
         self._build_ui()
+        self.root.update_idletasks()
+        self.root.deiconify()
         self._block_keys()
 
     @staticmethod
