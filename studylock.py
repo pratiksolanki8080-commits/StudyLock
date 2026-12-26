@@ -120,11 +120,12 @@ def unlock_cleanup(held: bool = True, parking_lot: list[str] | None = None) -> N
     hosts_ok = remove_hosts_block()
     clear_session()
     clear_parking_lot()
-    remove_startup()
     if hosts_ok is False or DNS_BACKUP.exists() or PROXY_BACKUP.exists():
         messagebox.showwarning("Recovery needs attention",
             "Network restoration could not be confirmed. Keep the StudyLock backups. "
             "Close StudyLock and run StudyLock Emergency Restore from Start or the portable recovery folder.")
+    else:
+        remove_startup()
 
 
 def start_lock_session(session: dict, *, network_preapplied: bool = False) -> None:
@@ -183,7 +184,15 @@ def _run_session(session: dict, *, network_preapplied: bool) -> None:
         if all_blocked_domains or extra_hosts:
             apply_hosts_block(all_blocked_domains, extra_hosts)
         if use_family_dns:
-            apply_family_dns()
+            ok, detail = apply_family_dns()
+            if not ok:
+                if DNS_BACKUP.exists():
+                    messagebox.showerror("Adult DNS recovery required", detail)
+                    unlock_cleanup(held=False)
+                    return
+                if not messagebox.askyesno("Adult DNS unavailable", f"{detail}\nContinue without DNS filtering?"):
+                    unlock_cleanup(held=False)
+                    return
 
     need_proxy = use_proxy and (
         (strict_allowlist and bool(allowed_sites))
@@ -678,7 +687,7 @@ class SetupUI:
 
         for text, var in [
             ("Ban adult sites (hosts IPv4 + IPv6)", self.ban_adult),
-            ("Family DNS (restores your exact previous static/DHCP DNS after)", self.family_dns),
+            ("Adult DNS (restores your exact previous static/DHCP DNS after)", self.family_dns),
             ("Safe Search enforcement", self.safe_search),
             ("Local proxy filter (enforces custom domains & keywords)", self.use_proxy),
             ("Strict allowlist mode (block sites not on your allow list)", self.strict_allowlist),
@@ -987,6 +996,10 @@ def main() -> None:
                 start_lock_session(session)
             return
         unlock_cleanup()
+    if not session and (DNS_BACKUP.exists() or PROXY_BACKUP.exists()):
+        # No live session owns this journal. Recover the saved network first,
+        # including on the logon-triggered resume path after a failed teardown.
+        unlock_cleanup(held=False)
     if resume:
         return
 
@@ -1019,6 +1032,8 @@ def prepare_session(session: dict) -> bool:
         messagebox.showerror("Session not started", f"Could not save session. Network unchanged.\n{exc}")
         return False
     try:
+        # Install the logon recovery path before the first persistent edit.
+        install_startup()
         blocked = session.get("blocked_domains") or []
         extra = session.get("extra_hosts_lines") or []
         if blocked or extra:
@@ -1029,9 +1044,13 @@ def prepare_session(session: dict) -> bool:
         if session.get("use_family_dns", True):
             ok, detail = apply_family_dns()
             if not ok:
-                messagebox.showwarning("StudyLock network protection",
-                                       f"{detail}\nFamily DNS could not be fully applied.")
-        install_startup()
+                if DNS_BACKUP.exists():
+                    messagebox.showerror("Adult DNS recovery required", detail)
+                    unlock_cleanup(held=False)
+                    return False
+                if not messagebox.askyesno("Adult DNS unavailable", f"{detail}\nContinue without DNS filtering?"):
+                    unlock_cleanup(held=False)
+                    return False
         return True
     except Exception as exc:
         unlock_cleanup(held=False)

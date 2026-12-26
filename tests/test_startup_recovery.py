@@ -57,12 +57,35 @@ class StartupRecoveryTests(unittest.TestCase):
 
     def test_failure_after_network_edit_rolls_back(self):
         with patch.object(studylock_app, "save_session"), \
+             patch.object(studylock_app, "install_startup"), \
              patch.object(studylock_app, "apply_hosts_block", return_value=(True, "")), \
              patch.object(studylock_app, "apply_family_dns", side_effect=RuntimeError), \
              patch.object(studylock_app, "unlock_cleanup") as cleanup, \
              patch.object(studylock_app.messagebox, "showerror"):
             self.assertFalse(studylock_app.prepare_session({"blocked_domains": ["example.org"]}))
         cleanup.assert_called_once_with(held=False)
+
+
+    def test_orphan_network_journal_is_recovered_on_logon(self):
+        from studylock import instance
+        with patch.object(instance, "claim", return_value=True), \
+             patch.object(studylock_app.sys, "argv", ["StudyLock.exe", "--resume"]), \
+             patch.object(studylock_app, "load_session", return_value=None), \
+             patch.object(studylock_app, "STATE_FILE") as state, \
+             patch.object(studylock_app, "DNS_BACKUP") as dns, \
+             patch.object(studylock_app, "unlock_cleanup") as cleanup:
+            state.exists.return_value = False
+            dns.exists.return_value = True
+            studylock_app.main()
+        cleanup.assert_called_once_with(held=False)
+
+    def test_logon_recovery_installed_before_persistent_network_edits(self):
+        calls = []
+        with patch.object(studylock_app, "save_session", side_effect=lambda s: calls.append("save")), \
+             patch.object(studylock_app, "install_startup", side_effect=lambda: calls.append("startup")), \
+             patch.object(studylock_app, "apply_family_dns", side_effect=lambda: (calls.append("dns") or True, "")):
+            self.assertTrue(studylock_app.prepare_session({}))
+        self.assertEqual(calls, ["save", "startup", "dns"])
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ StudyLock works without an account. The desktop application has no built-in clou
 
 StudyLock stores session settings, schedules, goals, reflections, early-exit reasons, parked thoughts, recall notes and statistics under `%LOCALAPPDATA%\StudyLock`. Its daily log keeps up to 2,000 recent sessions. Treat these files as personal data. They are ordinary local files and can be read by people or software with access to your Windows account. The optional emergency password is for self-control. It does not encrypt these files. The dashboard saves a salted PBKDF2 verifier and your app and website lists locally. Changing or removing the password in the dashboard requires your current password.
 
-When the relevant rules are enabled, the desktop app checks process names and foreground window titles. It can close blocked processes. Save work before starting a session. Website features can modify the Windows hosts file, run a local proxy and change IPv4 DNS. Family DNS sends DNS lookups to CleanBrowsing. Your browser, network provider and external services such as Spotify have their own privacy practices.
+When the relevant rules are enabled, the desktop app checks process names and foreground window titles. It can close blocked processes. Save work before starting a session. Website features can modify the Windows hosts file, run a local proxy and change IPv4 DNS. Adult DNS sends DNS lookups to CleanBrowsing. Your browser, network provider and external services such as Spotify have their own privacy practices.
 
 ## On your phone and Wi-Fi
 

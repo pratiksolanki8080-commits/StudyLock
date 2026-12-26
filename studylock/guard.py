@@ -7,7 +7,7 @@ heavy polling or overwriting the user's pre-session proxy snapshot.
 
 import threading
 
-from studylock.network import PROXY_PORT, apply_family_dns, is_proxy_intact, set_system_proxy
+from studylock.network import DNS_BACKUP, PROXY_PORT, apply_family_dns, is_proxy_intact, set_system_proxy
 from studylock.session import HOSTS_MARKER_BEGIN, HOSTS_PATH, apply_hosts_block
 
 
@@ -29,8 +29,8 @@ def repair_network_once(
                 apply_hosts_block(blocked_domains, extra_hosts_lines)
         except Exception:
             apply_hosts_block(blocked_domains, extra_hosts_lines)
-    if use_family_dns:
-        # Only re-apply if DNS backup was cleared or explicitly requested on repair
+    if use_family_dns and DNS_BACKUP.exists():
+        # Never create a new baseline during repair if the original journal vanished.
         apply_family_dns()
 
 

@@ -701,9 +701,9 @@ class StudyLockDesktopApp:
         protection = self._new_page("Protection")
         c = self._card(protection, "Windows protection layers", "Choose which layers to apply when a session begins. Some options need administrator rights.")
         self._switch(c, "network_off", "Leave Windows network settings alone", False,
-                     "Skip hosts, Family DNS and proxy changes for this session. App and phone rules still apply.")
+                     "Skip hosts, Adult DNS and proxy changes for this session. App and phone rules still apply.")
         self._switch(c, "ban_adult", "Block adult domains through the hosts file", True)
-        self._switch(c, "family_dns", "Use CleanBrowsing Family DNS (saves and restores previous settings)", True)
+        self._switch(c, "family_dns", "Use CleanBrowsing Adult DNS (saves and restores previous settings)", True)
         self._switch(c, "safe_search", "Apply supported Safe Search host rules", True)
         self._switch(c, "use_proxy", "Enable the local website filtering proxy", True)
         self._switch(c, "strict_allowlist", "Strict mode: only allow websites listed in the allowlist", True)
@@ -1800,7 +1800,7 @@ class StudyLockDesktopApp:
             if session["blocked_domains"] or session["extra_hosts_lines"]:
                 layers.append("hosts file")
             if session["use_family_dns"]:
-                layers.append("Family DNS")
+                layers.append("Adult DNS")
             if session["use_proxy"]:
                 layers.append("local proxy")
             if layers or apps_block:

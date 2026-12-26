@@ -37,7 +37,11 @@ try {
         $app | Stop-Process -Force -ErrorAction Stop
         Write-Status "Stopped the StudyLock desktop process."
     }
-} catch { Add-Issue ("Could not stop StudyLock: " + $_.Exception.Message) }
+} catch {
+    Add-Issue ("Could not stop StudyLock; no network changes made: " + $_.Exception.Message)
+    Read-Host "Press Enter to close"
+    exit 1
+}
 
 $proxyBackup = Join-Path $stateDir "proxy_backup.json"
 try {
@@ -65,51 +69,144 @@ try {
     }
 } catch { Add-Issue ("Proxy restoration failed: " + $_.Exception.Message) }
 
+# Use IPv4-specific netsh commands. Set-DnsClientServerAddress -ResetServerAddresses
+# by alias alone can reset IPv6 as well. Validation checks configuration, not
+# resolver reachability (recovery must work offline).
+function Invoke-DnsNetsh {
+    param([string[]]$Arguments)
+    $output = & netsh.exe interface ipv4 @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) { throw ("netsh failed: " + ($output -join " ")) }
+    return ($output -join "`n")
+}
+function Get-IPv4DnsState {
+    param([string]$Name)
+    $output = Invoke-DnsNetsh -Arguments @("show", "dnsservers", "name=$Name")
+    if ($output -match '(?im)statically configured dns servers:[ \t]*([^\r\n]*)') {
+        $first = $Matches[1].Trim()
+        $rest = $output.Substring($output.IndexOf($Matches[0]) + $Matches[0].Length)
+        $servers = @()
+        if ($first -match '^\d+\.\d+\.\d+\.\d+$') { $servers += $first }
+        foreach ($line in ($rest -split '\r?\n')) {
+            $ip = $line.Trim()
+            if (-not $ip) { continue }
+            if ($ip -notmatch '^\d+\.\d+\.\d+\.\d+$') { break }
+            $servers += $ip
+        }
+        if ($servers.Count -gt 0) { return [pscustomobject]@{ Mode = "static"; Servers = $servers } }
+    } elseif ($output -match '(?i)configured through dhcp') {
+        return [pscustomobject]@{ Mode = "dhcp"; Servers = @() }
+    }
+    throw "Cannot determine IPv4 DNS mode for '$Name'."
+}
+function Test-IPv4Address {
+    param($Value)
+    if ($Value -isnot [string]) { return $false }
+    $ip = $null
+    return ([System.Net.IPAddress]::TryParse($Value, [ref]$ip) -and
+        $ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and
+        $ip.ToString() -ceq $Value)
+}
+function Restore-IPv4Dns {
+    param($Item)
+    if ($Item.Mode -eq "dhcp") {
+        Invoke-DnsNetsh -Arguments @("set", "dnsservers", "name=$($Item.Name)", "source=dhcp") | Out-Null
+    } else {
+        Invoke-DnsNetsh -Arguments @("set", "dnsservers", "name=$($Item.Name)", "source=static",
+            "address=$($Item.Servers[0])", "validate=no") | Out-Null
+        for ($i = 1; $i -lt $Item.Servers.Count; $i++) {
+            Invoke-DnsNetsh -Arguments @("add", "dnsservers", "name=$($Item.Name)",
+                "address=$($Item.Servers[$i])", "index=$($i + 1)", "validate=no") | Out-Null
+        }
+    }
+    $actual = Get-IPv4DnsState -Name $Item.Name
+    if (($actual.Mode -ne $Item.Mode) -or (($actual.Servers -join ",") -ne ($Item.Servers -join ","))) {
+        throw "IPv4 DNS verification failed for adapter '$($Item.Name)'."
+    }
+}
+function Get-DnsRestoreItems {
+    param($Snapshot)
+    if (($null -ne $Snapshot.version -and $Snapshot.version -ne 2) -or ($Snapshot.interfaces -isnot [System.Array]) -or
+        ($null -eq $Snapshot.adapters) -or ($Snapshot.interfaces.Count -eq 0)) {
+        throw "DNS backup is not a complete version 2 snapshot; it was left untouched."
+    }
+    $seen = @{}
+    foreach ($name in $Snapshot.interfaces) {
+        if (($name -isnot [string]) -or [string]::IsNullOrWhiteSpace($name) -or $seen.ContainsKey($name)) {
+            throw "DNS backup contains an invalid or duplicate adapter name."
+        }
+        $seen[$name] = $true
+        $prop = $Snapshot.adapters.PSObject.Properties[$name]
+        if ($null -eq $prop) { throw "DNS backup is missing adapter '$name'." }
+        $entry = $prop.Value
+        if (($Snapshot.version -eq 2) -and ($entry.mode -eq "dhcp") -and ($entry.servers -is [System.Array]) -and ($entry.servers.Count -eq 0)) {
+            [pscustomobject]@{ Name = $name; Mode = "dhcp"; Servers = @() }
+        } elseif (($entry.mode -eq "static") -and ($entry.servers -is [System.Array]) -and ($entry.servers.Count -gt 0)) {
+            foreach ($ip in $entry.servers) {
+                if (-not (Test-IPv4Address $ip)) { throw "Invalid IPv4 DNS address for '$name'." }
+            }
+            [pscustomobject]@{ Name = $name; Mode = "static"; Servers = @($entry.servers) }
+        } else {
+            throw "DNS mode or server list is unknown for '$name'; backup was left untouched."
+        }
+    }
+}
+function Test-StudyLockDnsPair {
+    param([string[]]$Servers)
+    $addresses = ($Servers | Sort-Object) -join ","
+    return ($addresses -eq "185.228.168.168,185.228.169.168" -or
+        $addresses -eq "185.228.168.10,185.228.169.11")
+}
+
 $dnsBackup = Join-Path $stateDir "dns_backup.json"
 if (Test-Path -LiteralPath $dnsBackup) {
     try {
         $d = Get-Content -LiteralPath $dnsBackup -Raw | ConvertFrom-Json
-        if (($d.version -ne 2) -or ($d.interfaces -isnot [System.Array]) -or ($null -eq $d.adapters)) {
-            throw "DNS backup is not a complete version 2 snapshot; it was left untouched."
-        }
-        $restoreItems = @()
-        foreach ($nameValue in $d.interfaces) {
-            $name = [string]$nameValue
-            if ([string]::IsNullOrWhiteSpace($name)) { throw "DNS backup contains an empty adapter name." }
-            $prop = $d.adapters.PSObject.Properties[$name]
-            if ($null -eq $prop) { throw "DNS backup is missing adapter '$name'." }
-            $entry = $prop.Value
-            if ($entry.mode -eq "dhcp") {
-                $restoreItems += [pscustomobject]@{ Name = $name; Mode = "dhcp"; Servers = @() }
-            } elseif (($entry.mode -eq "static") -and ($entry.servers -is [System.Array]) -and ($entry.servers.Count -gt 0)) {
-                $servers = @($entry.servers | ForEach-Object { [string]$_ })
-                if ($servers | Where-Object { [string]::IsNullOrWhiteSpace($_) }) {
-                    throw "DNS backup contains an empty static DNS address for '$name'."
-                }
-                $restoreItems += [pscustomobject]@{ Name = $name; Mode = "static"; Servers = $servers }
-            } else {
-                throw "DNS mode or static server list is unknown for '$name'; backup was left untouched."
-            }
-        }
-        if ($restoreItems.Count -eq 0) { throw "DNS backup contains no adapters." }
+        # Collect and validate every entry before editing any adapter.
+        $restoreItems = @(Get-DnsRestoreItems -Snapshot $d)
+        $failed = $false
         foreach ($item in $restoreItems) {
-            if ($item.Mode -eq "dhcp") {
-                Set-DnsClientServerAddress -InterfaceAlias $item.Name -ResetServerAddresses -ErrorAction Stop
-            } else {
-                Set-DnsClientServerAddress -InterfaceAlias $item.Name -ServerAddresses $item.Servers -ErrorAction Stop
-                $actual = @(Get-DnsClientServerAddress -InterfaceAlias $item.Name -AddressFamily IPv4 -ErrorAction Stop |
-                    Select-Object -ExpandProperty ServerAddresses)
-                if (($actual -join ",") -ne ($item.Servers -join ",")) {
-                    throw "DNS verification failed for adapter '$($item.Name)'."
-                }
+            try {
+                Restore-IPv4Dns -Item $item
+                Write-Status ("Restored and verified IPv4 DNS for '{0}' ({1})." -f $item.Name, $item.Mode)
+            } catch {
+                $failed = $true
+                Add-Issue ("DNS restoration failed for '$($item.Name)': " + $_.Exception.Message)
             }
-            Write-Status ("Restored DNS for adapter '{0}' to {1}." -f $item.Name, $item.Mode)
         }
-        Remove-Item -LiteralPath $dnsBackup -Force
-        Write-Status "All saved DNS settings were restored and verified; removed the consumed DNS backup."
+        if (-not $failed) {
+            & ipconfig.exe /flushdns | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Could not flush DNS cache; retaining DNS backup." }
+            Remove-Item -LiteralPath $dnsBackup -Force
+            Write-Status "All saved IPv4 DNS settings verified; removed the consumed backup."
+        }
     } catch { Add-Issue ("DNS restoration failed: " + $_.Exception.Message) }
 } else {
-    Write-Status "No DNS backup exists; DNS settings were not changed."
+    Write-Status "No original DNS backup exists. Checking only for known StudyLock resolver pairs."
+    try {
+        foreach ($adapter in @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction Stop)) {
+            if (-not (Test-StudyLockDnsPair -Servers $adapter.ServerAddresses)) { continue }
+            $name = $adapter.InterfaceAlias
+            try {
+                $current = Get-IPv4DnsState -Name $name
+                if (($current.Mode -ne "static") -or (-not (Test-StudyLockDnsPair -Servers $current.Servers))) { continue }
+                Write-Host "Adapter '$name' has static CleanBrowsing DNS: $($current.Servers -join ', ')."
+                Write-Host "If this is left over from StudyLock and your DNS was automatic before, type RESET."
+                Write-Host "If you intentionally used these servers or do not know your old settings, press Enter to keep them."
+                if ((Read-Host "Reset IPv4 DNS on '$name' only?") -ceq "RESET") {
+                    # Recheck immediately before changing the selected adapter.
+                    $latest = Get-IPv4DnsState -Name $name
+                    if (($latest.Mode -ne "static") -or (-not (Test-StudyLockDnsPair -Servers $latest.Servers))) {
+                        throw "DNS changed during confirmation; no reset performed."
+                    }
+                    Write-Status "User authorized IPv4 DHCP recovery for '$name'; previous pair: $($latest.Servers -join ', ')."
+                    Restore-IPv4Dns -Item ([pscustomobject]@{ Name = $name; Mode = "dhcp"; Servers = @() })
+                    Write-Status "Verified automatic IPv4 DNS on '$name'; IPv6 was not changed."
+                } else {
+                    Write-Status "Kept DNS unchanged on '$name' as requested."
+                }
+            } catch { Add-Issue ("Could not recover DNS for '$name': " + $_.Exception.Message) }
+        }
+    } catch { Add-Issue ("Could not inspect DNS settings: " + $_.Exception.Message) }
 }
 
 try {
@@ -145,7 +242,7 @@ try {
     Write-Status "Removed StudyLock auto-resume task and startup launchers where present."
 } catch { Add-Issue ("Could not fully remove auto-resume: " + $_.Exception.Message) }
 
-try { & ipconfig.exe /flushdns | Out-Null; Write-Status "Flushed the Windows DNS cache." } catch {
+try { & ipconfig.exe /flushdns | Out-Null; if ($LASTEXITCODE -ne 0) { throw "ipconfig failed." }; Write-Status "Flushed the Windows DNS cache." } catch {
     Add-Issue ("Could not flush DNS cache: " + $_.Exception.Message)
 }
 
