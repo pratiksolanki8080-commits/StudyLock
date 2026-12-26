@@ -4,10 +4,10 @@ Start on Windows and pair your Android phone if you want pickup reminders.
 
 ## What's New
 
-- Tap **Start without PC** first. You can run a timer and use the Study list guard without pairing or granting Usage Access. App-switch alerts still need Usage Access.
-- Choose voice and vibration reminders and keep a local Parking Lot on your phone. Live web pages need internet. Website restrictions apply inside Study Reader.
-- Windows now waits for the dashboard and focus layouts before displaying them. The reported white line is still under investigation.
-- Record your lists before removing an old APK. Uninstalling clears saved settings.
+- **Windows DNS reliability hotfix:** StudyLock now uses CleanBrowsing Adult DNS rather than Family DNS, so mixed-content websites such as Reddit are not blocked solely by the DNS tier.
+- When a session ends, StudyLock restores and verifies the original IPv4 DNS mode and addresses. Partial DNS application is rolled back, and unsuccessful recovery retains the snapshot.
+- Updated Emergency Restore verifies IPv4 restoration without changing IPv6. With no original backup, it offers a targeted reset of known StudyLock DNS pairs only after confirmation.
+- The Android APK is unchanged from the public v1.3.3 release, including its signing identity. Existing Android settings can stay in place.
 
 ## Signing status
 
@@ -54,7 +54,7 @@ StudyLock saves supported network snapshots under %LOCALAPPDATA%\StudyLock. **Do
 
 If the app crashes and network access appears restricted, use **StudyLock Emergency Restore** from the Start menu, or open the recovery folder in the portable ZIP. Run Run-StudyLock-Emergency-Restore.bat as administrator and read the result before testing the connection again.
 
-The recovery utility restores only valid saved StudyLock proxy/DNS snapshots and removes only the marked StudyLock hosts-file block. It preserves backups when restoration fails. It does not reset Winsock or replace your DNS settings with a public resolver.
+The recovery utility restores valid saved StudyLock proxy/IPv4 DNS snapshots and removes only the marked StudyLock hosts-file block. It preserves backups when restoration fails. If no DNS backup exists and it detects an exact static StudyLock DNS pair, type RESET only if your original DNS was automatic. It never changes IPv6 or silently replaces unrelated DNS settings. Reopen your browser and run nslookup www.reddit.com to check recovery.
 
 ## Important Limitations
 

@@ -6,6 +6,9 @@ on:
       reuse_android_130:
         type: boolean
         default: false
+      reuse_android_133:
+        type: boolean
+        default: false
     secrets:
       ANDROID_KEYSTORE_BASE64:
         required: false
@@ -32,7 +35,7 @@ permissions:
 
 jobs:
   unchanged-android:
-    if: inputs.reuse_android_130
+    if: inputs.reuse_android_130 || inputs.reuse_android_133
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,11 +44,18 @@ jobs:
       - name: Verify unchanged Android source and preserve installed signing identity
         env:
           GH_TOKEN: ${{ github.token }}
+          REUSE_133: ${{ inputs.reuse_android_133 }}
         run: |
           set -euo pipefail
-          git diff --exit-code 292e185bfe5ec906a7091f2253d713c607162ea3 HEAD -- android/
-          gh release download v1.3.0 --pattern StudyLock-Android.apk --repo "$GITHUB_REPOSITORY"
-          echo "e363a2cdf1836c13674e034eef7cebbe603b31982bd8df548d1c1f976aa9023e  StudyLock-Android.apk" | sha256sum -c -
+          if [[ "$REUSE_133" == true ]]; then
+            git diff --exit-code 0bee3d7752d4c7b727e5b992f6a2586cba457f28 HEAD -- android/
+            gh release download v1.3.3 --pattern StudyLock-Android.apk --repo "$GITHUB_REPOSITORY"
+            echo "7743fb1278dd41673c06a5eb05dd8d6d63f19ed4aa7b5a63181f438a8aae50c6  StudyLock-Android.apk" | sha256sum -c -
+          else
+            git diff --exit-code 292e185bfe5ec906a7091f2253d713c607162ea3 HEAD -- android/
+            gh release download v1.3.0 --pattern StudyLock-Android.apk --repo "$GITHUB_REPOSITORY"
+            echo "e363a2cdf1836c13674e034eef7cebbe603b31982bd8df548d1c1f976aa9023e  StudyLock-Android.apk" | sha256sum -c -
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: StudyLock-Android-APK
@@ -53,7 +63,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
-    if: ${{ !inputs.reuse_android_130 }}
+    if: ${{ !inputs.reuse_android_130 && !inputs.reuse_android_133 }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository

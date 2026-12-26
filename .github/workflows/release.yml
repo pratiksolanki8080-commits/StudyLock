@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag to create or update (for example v1.3.3)"
+        description: "Release tag to create or update (for example v1.3.4)"
         required: true
-        default: "v1.3.3"
+        default: "v1.3.4"
         type: string
 
 permissions:
@@ -20,8 +20,8 @@ jobs:
   checks:
     if: >-
       github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') ||
-      (github.ref == 'refs/heads/main' && github.event.before == '4fc6c194a883b00c5a9a3c3cc353fa0e6944fdba'
-      && github.event.head_commit.message == 'Publish StudyLock v1.3.3')
+      (github.ref == 'refs/heads/main' && github.event.before == '0bee3d7752d4c7b727e5b992f6a2586cba457f28'
+      && startsWith(github.event.head_commit.message, 'Publish StudyLock v1.3.4'))
     name: Python, regression, and workflow checks
     uses: ./.github/workflows/python-checks.yml
     permissions:
@@ -42,7 +42,8 @@ jobs:
     needs: checks
     uses: ./.github/workflows/android-companion.yml
     with:
-      reuse_android_130: ${{ (inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.3') == 'v1.3.1' }}
+      reuse_android_130: ${{ (inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.4') == 'v1.3.1' }}
+      reuse_android_133: ${{ (inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.4') == 'v1.3.4' }}
     permissions:
       actions: read
       contents: read
@@ -90,7 +91,7 @@ jobs:
         env:
           WINDOWS_SIGNED: ${{ secrets.WINDOWS_PFX_BASE64 != '' }}
           ANDROID_SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-          RELEASE_TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.3' }}
+          RELEASE_TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.4' }}
         run: |
           set -euo pipefail
 
@@ -102,6 +103,7 @@ jobs:
           grep -Fq "AppVersion \"${RELEASE_TAG#v}\"" installer/StudyLock.iss
           android_version="${RELEASE_TAG#v}"
           if [[ "$RELEASE_TAG" == "v1.3.1" ]]; then android_version="1.3.0"; fi
+          if [[ "$RELEASE_TAG" == "v1.3.4" ]]; then android_version="1.3.3"; fi
           grep -Fq "versionName = \"$android_version\"" android/app/build.gradle.kts
           if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null; then
             git fetch --no-tags origin "refs/tags/$RELEASE_TAG"
@@ -135,6 +137,7 @@ jobs:
           if [[ "$WINDOWS_SIGNED" == true ]]; then win="Windows executables are signed and timestamped."; fi
           if [[ "$ANDROID_SIGNED" == true ]]; then android="Android uses the configured release key."; fi
           if [[ "$RELEASE_TAG" == "v1.3.1" ]]; then android="Android is the identical debug-signed v1.3.0 APK. Keep it installed if you already have it."; fi
+          if [[ "$RELEASE_TAG" == "v1.3.4" ]]; then android="Android is the identical v1.3.3 APK, with the same signing identity. No Android reinstall is required if you already have the public v1.3.3 build."; fi
           sed -e "s/{{VERSION}}/$RELEASE_TAG/g" -e "s/{{WINDOWS_SIGNING}}/$win/g" -e "s/{{ANDROID_SIGNING}}/$android/g" RELEASE_NOTES_TEMPLATE.md > release-assets/release-notes.md
           (
             cd release-assets
@@ -154,9 +157,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.3' }}
+          tag_name: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.4' }}
           target_commitish: ${{ github.sha }}
-          name: StudyLock ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.3' }}
+          name: StudyLock ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || 'v1.3.4' }}
           body_path: release-assets/release-notes.md
           files: |
             release-assets/StudyLock.exe

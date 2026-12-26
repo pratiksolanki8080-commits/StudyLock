@@ -23,6 +23,8 @@ Count down or use Flowtime, park thoughts with **Ctrl+J**, take protected Spotif
 
 **[Windows Installer](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLockSetup.exe) · [Windows EXE](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock.exe) · [Android APK](https://github.com/pratiksolanki8080-commits/StudyLock/releases/latest/download/StudyLock-Android.apk)**
 
+**Windows v1.3.4** · DNS reliability hotfix: uses the Adult Filter, verifies IPv4 DNS restoration, and includes updated Emergency Restore for old stuck settings. Android is unchanged.
+
 **Android v1.3.3** · Tap **Start without PC** on the home screen. Timers, saved lists, the optional uninstall guard, local notes and reminders work without pairing. Usage Access enables app-switch reminders. Live web pages require internet. Website rules apply inside Study Reader, not embedded browsers in allowed apps. Choose **Study list** and enable the Accessibility app guard to block unlisted apps. Alerts only gives reminders.
 
 **Updating from a preview?** Finish your session first. Windows may show an unsigned publisher warning. If Android reports a signing conflict, record your settings before uninstalling. Uninstalling clears saved passwords and lists.
@@ -59,7 +61,7 @@ These are actual desktop views captured with sample data on a virtual Linux disp
 ## First session
 
 1. Save open work. StudyLock can close apps on your blocklist. Open **Websites & apps** and allow the tools you need.
-2. For a first test, choose **Protection → Leave Windows network settings alone**. This skips hosts, Family DNS and proxy changes. Phone pairing and app rules are separate.
+2. For a first test, choose **Protection → Leave Windows network settings alone**. This skips hosts, Adult DNS and proxy changes. Phone pairing and app rules are separate.
 3. Return with **Alt+1**. Enter a goal, choose **5 min** and press **Start Focus Session**. Review the confirmation before continuing.
 
 For longer sessions, try 25 minutes or open-ended Flowtime. Use **Alt+1** through **Alt+8** to navigate the numbered dashboard. Exam Crunch requests phone pairing. If Wi-Fi fails, an offline option asks for confirmation after 15 seconds.
@@ -141,7 +143,7 @@ A browser tab cannot take control of the phone operating system. On Android, app
 - Gentle Flow, Deep Lock and Exam Crunch starting profiles.
 - Windows process monitoring, app allowlists and blocked app names, with an EXE file picker in the UI.
 - Website blocklists, strict allowlist mode, keyword filters and Safe Search host rules.
-- Optional CleanBrowsing Family DNS and local proxy filtering.
+- Optional CleanBrowsing Adult DNS and local proxy filtering. The Adult tier does not block mixed-content sites such as Reddit solely because they contain adult content; StudyLock website rules still apply during a session.
 - QR phone timer sync, pause-on-breach and optional legacy ADB bridge.
 - Focus sound presets, if-then plan, personal stake and an urge gate.
 - Parking Lot for distracting thoughts, Active Recall checkpoint, session history and recovery breaks.
@@ -196,7 +198,7 @@ StudyLock aims to create meaningful friction and enforce the rules it can contro
 | Windows process watcher | Closes configured distracting processes | An administrator can stop or bypass user-mode monitoring |
 | Windows focus overlay and hotkey suppression | Keeps the session visible and discourages early exit | Not a secure Windows kiosk |
 | Hosts file | Redirects configured domains | Administrators, VPNs and alternate network paths can bypass it |
-| Family DNS | Applies DNS filtering to known adapters | DoH, VPNs and other DNS paths may bypass it |
+| Adult DNS | Applies DNS filtering to known adapters | DoH, VPNs and other DNS paths may bypass it |
 | Local proxy | Filters supported proxy-aware traffic | Apps that ignore the system proxy may not be filtered; HTTPS paths are not decrypted |
 | QR browser companion | Detects tab visibility and connection loss | Cannot lock the mobile operating system |
 | Android native companion | Detects app changes and pickup-like movement and alerts the user | Requires permissions and a running foreground service; it does not make the phone kiosk-locked |
@@ -223,7 +225,9 @@ and
 
 Unrelated hosts-file entries are not part of the StudyLock block.
 
-If StudyLock crashes and networking or website access appears restricted, use the bundled **StudyLock Emergency Restore** utility. After installing StudyLock, find it in the Windows Start menu or under `Recovery` inside the StudyLock installation folder. The utility restores only valid saved proxy/DNS snapshots, removes only the marked StudyLock hosts block, and keeps backups when restoration fails. It does not reset Winsock or replace DNS with a public resolver. A copy of the recovery scripts and instructions is also included in the portable Windows ZIP.
+If StudyLock crashes and networking or website access appears restricted, use the bundled **StudyLock Emergency Restore** utility. After installing StudyLock, find it in the Windows Start menu or under `Recovery` inside the StudyLock installation folder. The utility restores saved proxy and IPv4 DNS settings, removes only the marked StudyLock hosts block, and keeps backups when restoration or verification fails. It does not reset Winsock or replace DNS with a public resolver. A copy of the recovery scripts and instructions is also included in the portable Windows ZIP.
+
+**Reddit returns NXDOMAIN outside a session?** Older builds used CleanBrowsing Family DNS (185.228.168.168 / 185.228.169.168), which blocks mixed-content sites. The newer Adult tier uses 185.228.168.10 / 185.228.169.11 instead. End the session and run Emergency Restore. If the original DNS backup is missing, the utility detects an exact static StudyLock resolver pair and asks whether to reset IPv4 DNS to automatic on that specific adapter. Type `RESET` only if you know your prior DNS was automatic; otherwise keep your settings and consult your original DNS configuration. IPv6 and unrelated static DNS are not reset. Reopen your browser and run `nslookup www.reddit.com` to verify. See [CleanBrowsing filter details](https://cleanbrowsing.org/filters/).
 
 Use the **Recovery** button on the dashboard to find these instructions offline. If an old DNS or proxy backup remains after an interrupted session, resolve it before starting a new one.
 

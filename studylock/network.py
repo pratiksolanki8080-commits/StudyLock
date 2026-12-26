@@ -20,7 +20,10 @@ DNS_BACKUP = STATE_DIR / "dns_backup.json"
 PROXY_BACKUP = STATE_DIR / "proxy_backup.json"
 PROXY_PORT = 17890
 
-FAMILY_DNS = ("185.228.168.168", "185.228.169.168")
+# Keep the persisted preference/function names for compatibility with older sessions.
+ADULT_DNS = ("185.228.168.10", "185.228.169.11")
+LEGACY_FAMILY_DNS = ("185.228.168.168", "185.228.169.168")
+FAMILY_DNS = ADULT_DNS  # Compatibility alias; no longer the Family tier.
 
 SAFESEARCH_HOST_LINES = [
     "216.239.38.120 forcesafesearch.google.com",
@@ -80,7 +83,7 @@ _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 def _run(cmd: list[str]) -> tuple[int, str]:
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, check=False, **hidden_subprocess_kwargs())
+        p = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=15, **hidden_subprocess_kwargs())
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except Exception as e:
         return 1, str(e)
@@ -103,18 +106,27 @@ def _interface_names() -> list[str]:
 
 def _capture_adapter_dns(name: str) -> dict:
     """Return DNS settings only when netsh clearly identifies the adapter's mode."""
-    code, out = _run(["netsh", "interface", "ip", "show", "dns", f"name={name}"])
+    code, out = _run(["netsh", "interface", "ipv4", "show", "dnsservers", f"name={name}"])
     if code != 0 or not out:
         return {"mode": "unknown", "servers": []}
 
     lower = out.lower()
     if "statically configured dns servers" in lower:
-        ips = list(dict.fromkeys(_IPV4_RE.findall(out)))
-        if ips:
+        # Only the DNS address lines, never unrelated numbers in a suffix/name.
+        match = re.search(r"statically configured dns servers:[ \t]*([^\r\n]*)", out, re.I)
+        lines = out[match.end():].splitlines() if match else []
+        ips = _IPV4_RE.findall(match.group(1)) if match else []
+        for line in lines:
+            if not line.strip():
+                continue
+            if not _IPV4_RE.fullmatch(line.strip()):
+                break
+            ips.append(line.strip())
+        if _valid_static_servers(ips):
             return {"mode": "static", "servers": ips}
         return {"mode": "unknown", "servers": []}
 
-    if "configured through dhcp" in lower or "dhcp is enabled" in lower:
+    if "configured through dhcp" in lower:
         return {"mode": "dhcp", "servers": []}
 
     return {"mode": "unknown", "servers": []}
@@ -246,144 +258,121 @@ def _valid_static_servers(servers):
         return False
 
 
-def apply_family_dns() -> tuple[bool, str]:
-    """Apply Family DNS only to adapters with a reliable, restorable pre-session snapshot."""
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
+def _dns_snapshot(*, allow_legacy_static: bool = False) -> dict | None:
+    """Validate the entire journal before performing any network mutation."""
+    try:
+        data = json.loads(DNS_BACKUP.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        version = data.get("version")
+        if version != 2 and not (allow_legacy_static and version is None):
+            return None
+        names, adapters = data.get("interfaces"), data.get("adapters")
+        if (not isinstance(names, list) or not names or not isinstance(adapters, dict)
+                or not all(isinstance(n, str) and n.strip() for n in names)
+                or len(set(n.casefold() for n in names)) != len(names)):
+            return None
+        for name in names:
+            entry = adapters.get(name)
+            if not isinstance(entry, dict):
+                return None
+            if entry.get("mode") == "static" and _valid_static_servers(entry.get("servers")):
+                continue
+            if entry.get("mode") == "dhcp" and version == 2 and entry.get("servers") == []:
+                continue
+            return None
+        return data
+    except (OSError, ValueError, TypeError):
+        return None
 
-    if DNS_BACKUP.exists():
-        try:
-            snapshot = json.loads(DNS_BACKUP.read_text(encoding="utf-8"))
-            if not isinstance(snapshot, dict) or snapshot.get("version") != 2:
-                return False, "Existing DNS backup is legacy or invalid; refusing to overwrite unknown settings."
-            names = snapshot.get("interfaces")
-            adapters = snapshot.get("adapters")
-            if not isinstance(names, list) or not isinstance(adapters, dict):
-                return False, "Existing DNS backup is incomplete; refusing to change network settings."
-            if not names or not all(isinstance(n, str) and n.strip() for n in names):
-                return False, "Invalid adapter list. Original DNS backup retained."
-            for name in names:
-                entry = adapters.get(name)
-                if not isinstance(entry, dict):
-                    return False, "Existing DNS backup is incomplete; refusing to change network settings."
-                if entry.get("mode") not in ("dhcp", "static"):
-                    return False, "Original DNS mode is unknown for at least one adapter."
-                if entry.get("mode") == "static" and not _valid_static_servers(entry.get("servers")):
-                    return False, "Original static DNS servers are missing from the backup."
-        except (OSError, TypeError, json.JSONDecodeError):
-            return False, "Could not read the existing DNS backup; refusing to change network settings."
+
+def _set_ipv4_dns(name: str, state: dict) -> bool:
+    """Write DNS even offline, then verify the mode and ordered static list."""
+    prefix = ["netsh", "interface", "ipv4"]
+    if state["mode"] == "dhcp":
+        commands = [prefix + ["set", "dnsservers", f"name={name}", "source=dhcp"]]
     else:
-        names = _interface_names()
-        captured = {name: _capture_adapter_dns(name) for name in names}
+        servers = state["servers"]
+        commands = [prefix + ["set", "dnsservers", f"name={name}", "source=static",
+                              f"address={servers[0]}", "validate=no"]]
+        commands += [prefix + ["add", "dnsservers", f"name={name}", f"address={ip}",
+                               f"index={idx}", "validate=no"]
+                     for idx, ip in enumerate(servers[1:], start=2)]
+    for command in commands:
+        if _run(command)[0] != 0:
+            return False
+    return _capture_adapter_dns(name) == state
+
+
+def apply_family_dns() -> tuple[bool, str]:
+    """Apply the Adult tier (legacy preference name); journal before editing."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if DNS_BACKUP.exists():
+        snapshot = _dns_snapshot()
+        if snapshot is None:
+            return False, "Existing DNS backup is invalid or ambiguous; network unchanged."
+    else:
+        captured = {name: _capture_adapter_dns(name) for name in _interface_names()}
         adapters = {
-            name: state
-            for name, state in captured.items()
+            name: state for name, state in captured.items()
             if state.get("mode") in ("dhcp", "static")
             and (state.get("mode") != "static" or _valid_static_servers(state.get("servers")))
         }
-        names = list(adapters)
-        if not names:
+        if not adapters:
             return False, "Could not safely identify any adapter's original DNS settings."
-
         snapshot = {
             "version": 2,
             "mode": "per_adapter_restore",
-            "interfaces": names,
+            "interfaces": list(adapters),
             "adapters": adapters,
-            "family_dns": list(FAMILY_DNS),
+            "family_dns": list(ADULT_DNS),  # Legacy journal field name.
         }
         try:
             write_record(DNS_BACKUP, json.dumps(snapshot, indent=2).encode("utf-8"))
         except OSError as exc:
             return False, f"Could not save DNS backup; network settings were not changed: {exc}"
 
-    ok_any = False
-    for name in names:
-        c1, _ = _run(
-            ["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", FAMILY_DNS[0], "primary"]
-        )
-        if c1 != 0:
-            continue
-        c2, _ = _run(
-            ["netsh", "interface", "ip", "add", "dns", f"name={name}", FAMILY_DNS[1], "index=2"]
-        )
-        ok_any = True
-        if c2 != 0:
-            # Keep the snapshot; cleanup will restore the original config.
-            continue
-
-    _run(["ipconfig", "/flushdns"])
-    if ok_any:
-        return True, "Family DNS applied (CleanBrowsing Family)."
-    return False, "Family DNS failed - run as Administrator."
+    target = {"mode": "static", "servers": list(ADULT_DNS)}
+    for name in snapshot["interfaces"]:
+        if not _set_ipv4_dns(name, target):
+            # Failure can occur after the primary was already written.
+            restored = restore_dns_to_normal()
+            return False, ("Adult DNS could not be fully applied. "
+                           + ("Original DNS restored." if restored else
+                              "Recovery incomplete; run Emergency Restore before continuing."))
+    if _run(["ipconfig", "/flushdns"])[0] != 0:
+        restored = restore_dns_to_normal()
+        return False, ("Could not flush DNS cache. "
+                       + ("Original DNS restored." if restored else
+                          "Recovery incomplete; run Emergency Restore before continuing."))
+    return True, "Adult DNS applied (CleanBrowsing Adult Filter)."
 
 
-def restore_dns_to_normal() -> None:
-    """Restore only adapters whose original DNS settings were captured by StudyLock."""
+def restore_dns_to_normal() -> bool:
+    """Restore exact saved IPv4 configuration; retain the journal on any failure."""
     if not DNS_BACKUP.exists():
-        return
-
-    try:
-        data = json.loads(DNS_BACKUP.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return
-        names = data.get("interfaces")
-        adapters = data.get("adapters")
-        if not isinstance(names, list) or not isinstance(adapters, dict):
-            return
-        if not names or not all(isinstance(n, str) and n.strip() for n in names):
-            return
-        if any(name not in adapters or not isinstance(adapters[name], dict) for name in names):
-            return
-        version = data.get("version")
-        for name in names:
-            entry = adapters[name]
-            mode = entry.get("mode")
-            servers = entry.get("servers") or []
-            if mode == "static" and _valid_static_servers(servers):
-                continue
-            if mode == "dhcp" and version == 2:
-                continue
-            # Legacy snapshots used "dhcp" as a fallback when inspection failed.
-            # That is ambiguous, so keep the backup rather than resetting the adapter.
-            return
-    except (OSError, TypeError, json.JSONDecodeError):
-        # A corrupt or incomplete snapshot must not reset adapters to DHCP.
-        return
+        return True
+    data = _dns_snapshot(allow_legacy_static=True)
+    if data is None:
+        return False
 
     restore_ok = True
-
-    def restore_command(args: list[str]) -> None:
-        nonlocal restore_ok
+    for name in data["interfaces"]:
         try:
-            code, _ = _run(args)
-            if code != 0:
+            if not _set_ipv4_dns(name, data["adapters"][name]):
                 restore_ok = False
         except Exception:
-            restore_ok = False
-
-    for name in names:
-        prev = adapters[name]
-        servers = prev.get("servers") or []
-        if prev.get("mode") == "static" and servers:
-            restore_command(
-                ["netsh", "interface", "ip", "set", "dns", f"name={name}", "static", servers[0], "primary"]
-            )
-            for idx, ip in enumerate(servers[1:], start=2):
-                restore_command(
-                    ["netsh", "interface", "ip", "add", "dns", f"name={name}", ip, f"index={idx}"]
-                )
-        else:
-            restore_command(["netsh", "interface", "ip", "set", "dns", f"name={name}", "dhcp"])
-
+            restore_ok = False  # Attempt every remaining adapter even after failure.
+    # Negative answers can be cached; flush even after partial recovery.
+    if _run(["ipconfig", "/flushdns"])[0] != 0:
+        restore_ok = False
     if not restore_ok:
-        # Keep the original snapshot so a later cleanup/manual recovery can retry.
-        return
-
-    _run(["ipconfig", "/flushdns"])
+        return False
     try:
         DNS_BACKUP.unlink()
+        return True
     except OSError:
-        pass
+        return False
 
 
 def set_system_proxy(

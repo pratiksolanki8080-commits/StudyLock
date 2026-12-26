@@ -224,19 +224,21 @@ class NetworkRestoreTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with patch.object(network, "DNS_BACKUP", backup):
-                with patch.object(network, "_run", return_value=(0, "")) as run:
+                with patch.object(network, "_run", return_value=(0, "")) as run, \
+                     patch.object(network, "_capture_adapter_dns", return_value={"mode": "static", "servers": ["8.8.8.8", "8.8.4.4"]}):
                     network.restore_dns_to_normal()
 
             run.assert_any_call(
                 [
                     "netsh",
                     "interface",
-                    "ip",
+                    "ipv4",
                     "add",
-                    "dns",
+                    "dnsservers",
                     "name=Wi-Fi",
-                    "8.8.4.4",
+                    "address=8.8.4.4",
                     "index=2",
+                    "validate=no",
                 ]
             )
             self.assertFalse(backup.exists())
@@ -279,7 +281,7 @@ class NetworkRestoreTests(unittest.TestCase):
                     network.restore_dns_to_normal()
 
             self.assertTrue(backup.exists())
-            run.assert_called_once()
+            run.assert_any_call(["ipconfig", "/flushdns"])
 
 
 
