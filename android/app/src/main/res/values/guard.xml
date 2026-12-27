@@ -1,4 +1,9 @@
 <resources>
+    <string name="uninstall_guard_title">Turn on Uninstall Guard?</string>
+    <string name="uninstall_guard_warning">If you approve the Android prompt, StudyLock gets Device Administrator access. You can’t uninstall StudyLock while that access is active.\n\nStudyLock asks Android to turn off the guard when the timer ends or you exit with your password. You can also deactivate it in Android Settings.</string>
+    <string name="uninstall_guard_use">Use guard</string>
+    <string name="uninstall_guard_cancel">Keep off</string>
+    <string name="uninstall_guard_explanation">You must deactivate Device Administrator access before uninstalling StudyLock. StudyLock requests deactivation when the session ends. You can also deactivate it in Android Settings.</string>
     <string name="guard_disclosure">During a study list session, StudyLock checks app package names and returns Home for unapproved apps. It does not read screen contents. You can turn this off in Settings.</string>
     <string name="feed_disclosure">Optional Shorts and Reels filter. During selected study sessions this service uses screen access to check visible player IDs in YouTube and Instagram and go back. No messages or images are read, saved or sent. Disable in Accessibility anytime.</string>
 </resources>

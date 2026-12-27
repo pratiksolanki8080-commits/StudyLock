@@ -46,7 +46,7 @@ def adb(*args):
     return subprocess.check_output(["adb", "-s", "emulator-5554", *args], timeout=25, text=True).strip()
 
 
-def find(text, tap=False):
+def find(text, tap=False, control_class="android.widget.Button"):
     for _ in range(5):
         time.sleep(0.6)
         adb("shell", "uiautomator", "dump", "/sdcard/screen.xml")
@@ -54,7 +54,7 @@ def find(text, tap=False):
         for node in root.iter("node"):
             if text.lower() in node.get("text", "").lower():
                 if tap:
-                    if node.get("class") != "android.widget.Button" or node.get("clickable") != "true":
+                    if node.get("class") != control_class or node.get("clickable") != "true":
                         continue
                     assert node.get("enabled") == "true"
                     x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
@@ -62,6 +62,26 @@ def find(text, tap=False):
                 return node
     print([n.get("text", "")[:50] for n in root.iter("node") if n.get("text")])
     raise AssertionError(text)
+
+
+def check_uninstall_warning():
+    title = "Uninstall guard · this session"
+
+    def toggle(expected):
+        control = find(title, tap=True, control_class="android.widget.Switch")
+        assert control.get("checked") == expected
+
+    toggle("false")
+    find("Device Administrator access")
+    find("Keep off", tap=True)
+    toggle("false")
+    find("Turn on Uninstall Guard?")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    toggle("false")
+    find("Use guard", tap=True)
+    toggle("true")
+    assert find(title).get("checked") == "false"
+    print("Standalone guard warning, cancel, Back, accept and switch-off passed")
 
 
 def open_link(key):
@@ -80,6 +100,7 @@ def main():
     try:
         adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
         find("Start without PC", tap=True)
+        check_uninstall_warning()
         find("Phone timer")
         find("Voice reminders")
         find("Alerts only", tap=True)
@@ -106,6 +127,10 @@ def main():
             open_link("fresh")
             switch = find("Uninstall guard")
             assert switch.get("checked") == "false" and switch.get("enabled") == "true"
+            find("Uninstall guard · this session", tap=True, control_class="android.widget.Switch")
+            find("Use guard", tap=True)
+            assert find("Uninstall guard · this session").get("checked") == "true"
+            # Alerts only must still start without requesting administrator access.
             find("Alerts only", tap=True)
             find("Start", tap=True)
             find("PC connected")

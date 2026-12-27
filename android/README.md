@@ -22,7 +22,7 @@ The timer, local Parking Lot, filters and app guard do not need a desktop connec
 
 ### Optional uninstall guard
 
-In **Choose apps or pin screen**, turn on **Uninstall guard · this session** before starting Study list or Pin mode. Approve the Android Device Admin prompt if you want the extra step. Declining it leaves the session running with the guard off. Alerts only does not use admin. Unsupported phones may disable the switch.
+Select **Uninstall guard · this session** before starting Study list or Pin mode. Read the access warning and choose **Use guard**. **Keep off**, Back or dismissing the warning leaves the switch off. Android asks for Device Administrator access when the session starts. Declining that prompt leaves the session running with the guard off. Alerts only does not use admin. Unsupported phones may disable the switch.
 
 Android normally requires deactivating a device administrator before uninstalling it. StudyLock requests no admin policies (no wipe, password change or screen lock). Check the active session panel for the actual status. During a focus session, StudyLock shows the guard status without an in-app deactivation button. StudyLock requests deactivation after a normal end, offline expiry or password exit. Android may take a moment.
 

@@ -136,7 +136,7 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, phoneOnly: Bo
     val guard = option("Uninstall guard · this session", false)
     guard.isEnabled = adminAvailable()
     note(if (guard.isEnabled)
-        "Optional Android Device Admin. Android Settings can deactivate the guard for recovery. No wipe or screen lock permissions. Not used in Alerts only."
+        "Optional Device Admin access for Study list or Pin. No wipe or screen lock permissions."
         else "Device Admin is unavailable on this phone.")
     if (prefs.contains(SessionPassword.SAVED)) {
         button("Change saved exit password").setOnClickListener {
@@ -234,6 +234,25 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, phoneOnly: Bo
     dialog.window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener { focused ->
         if (focused) feedState()
     }
+    // Keep the switch off until explicitly confirmed, including after Back or an outside tap.
+    var guardConfirmed = false
+    guard.setOnCheckedChangeListener { _, checked ->
+        if (!checked) {
+            guardConfirmed = false
+        } else if (!guardConfirmed) {
+            guard.isChecked = false
+            AlertDialog.Builder(this)
+                .setTitle(R.string.uninstall_guard_title)
+                .setMessage(R.string.uninstall_guard_warning)
+                .setNegativeButton(R.string.uninstall_guard_cancel, null)
+                .setPositiveButton(R.string.uninstall_guard_use) { _, _ ->
+                    if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                        guardConfirmed = true
+                        guard.isChecked = true
+                    }
+                }.show()
+        }
+    }
     fun launch(mode: String, key: String?, rules: Pair<Set<String>, Set<String>>? = null) {
         if (isDestroyed || isFinishing || prefs.getBoolean("monitoring_active", false)) return
         if (rules != null && !FocusGuard.connected) {
@@ -250,7 +269,7 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, phoneOnly: Bo
             .putStringSet("session_essentials", required.intersect(installed))
         voice?.let { edit.putBoolean("local_voice", it.isChecked) }
         vibrate?.let { edit.putBoolean("local_vibrate", it.isChecked) }
-        edit.putBoolean("request_admin", guard.isChecked && mode != StudyRules.ALERT)
+        edit.putBoolean("request_admin", guardConfirmed && guard.isChecked && mode != StudyRules.ALERT)
         edit.putInt("offline_minutes", minutes).putString("focus_mode", mode).putBoolean("motion_enabled", motion.isChecked)
             .putBoolean("reader_only", rules != null && offline.isChecked)
             .putInt("interruptions", 0).apply()
