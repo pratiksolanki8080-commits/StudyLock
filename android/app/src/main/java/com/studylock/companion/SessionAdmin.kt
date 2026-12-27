@@ -16,11 +16,14 @@ class SessionAdmin : DeviceAdminReceiver() {
     }
 }
 
+internal fun guardShouldStayActive(monitoring: Boolean, requested: Boolean, expired: Boolean): Boolean =
+    monitoring && requested && !expired
+
 internal fun Context.guardRequested(): Boolean {
     val prefs = focusPrefs()
-    return prefs.getBoolean("monitoring_active", false) &&
-        prefs.getBoolean("request_admin", false) &&
-        !prefs.clock().expired(android.os.SystemClock.elapsedRealtime(), bootCounter())
+    return guardShouldStayActive(prefs.getBoolean("monitoring_active", false),
+        prefs.getBoolean("request_admin", false),
+        prefs.clock().expired(android.os.SystemClock.elapsedRealtime(), bootCounter()))
 }
 
 internal fun Context.adminAvailable() = packageManager.hasSystemFeature(PackageManager.FEATURE_DEVICE_ADMIN)
@@ -31,6 +34,8 @@ internal fun Context.adminEnabled() = runCatching {
 }.getOrDefault(false)
 
 internal fun Context.releaseAdmin() {
+    // Never let an in-app action release a requested guard before the local timer ends.
+    if (guardRequested()) return
     focusPrefs().edit().remove("request_admin").apply()
     if (adminEnabled()) runCatching {
         getSystemService(DevicePolicyManager::class.java)?.removeActiveAdmin(
@@ -45,6 +50,6 @@ internal fun MainActivity.askForAdmin(): Boolean {
     val prompt = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this, SessionAdmin::class.java))
         .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-            "Android requires deactivation before uninstall. StudyLock requests no device policies. Turn off anytime in StudyLock or Settings → Device admin apps.")
+            "Android requires deactivation before uninstall. StudyLock requests no device policies. StudyLock releases the guard when the session ends. Android Settings can deactivate it for recovery.")
     return runCatching { startActivityForResult(prompt, 71) }.isSuccess
 }

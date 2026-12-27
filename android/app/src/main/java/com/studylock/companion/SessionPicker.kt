@@ -136,7 +136,7 @@ internal fun MainActivity.chooseSession(suggestion: OfflineClock?, phoneOnly: Bo
     val guard = option("Uninstall guard · this session", false)
     guard.isEnabled = adminAvailable()
     note(if (guard.isEnabled)
-        "Optional Android Device Admin. Deactivate before uninstalling. Turn off anytime in Settings. No wipe or screen lock permissions. Not used in Alerts only."
+        "Optional Android Device Admin. Android Settings can deactivate the guard for recovery. No wipe or screen lock permissions. Not used in Alerts only."
         else "Device Admin is unavailable on this phone.")
     if (prefs.contains(SessionPassword.SAVED)) {
         button("Change saved exit password").setOnClickListener {
