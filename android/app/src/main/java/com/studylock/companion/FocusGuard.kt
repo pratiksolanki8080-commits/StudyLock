@@ -1,13 +1,13 @@
 package com.studylock.companion
 
 import android.accessibilityservice.AccessibilityService
-import android.content.Context
 import android.content.ComponentName
-import android.provider.Settings
-import android.telecom.TelecomManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
+import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 
@@ -22,6 +22,22 @@ internal fun Context.browserPackages() = packageManager.queryIntentActivities(
     Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/"))
         .addCategory(Intent.CATEGORY_BROWSABLE), 0
 ).map { it.activityInfo.packageName }.toSet()
+
+/** Settings / uninstall / admin surfaces blocked mid-session. */
+internal fun isEscapeSurface(pkg: String): Boolean {
+    if (pkg.isBlank()) return false
+    val p = pkg.lowercase()
+    if (p == "com.android.settings" || p.startsWith("com.android.settings.")) return true
+    if (p.contains("settings") && (p.startsWith("com.samsung.") || p.startsWith("com.miui.") ||
+            p.startsWith("com.coloros.") || p.startsWith("com.oplus.") ||
+            p.startsWith("com.huawei.") || p.startsWith("com.oneplus.") ||
+            p.startsWith("com.vivo.") || p.startsWith("com.realme."))) return true
+    if (p.contains("packageinstaller")) return true
+    if (p.contains("deviceadmin") || p.contains("device_admin")) return true
+    if (p == "com.google.android.packageinstaller") return true
+    if (p.contains("permissioncontroller")) return true
+    return false
+}
 
 class FocusGuard : AccessibilityService() {
     companion object {
@@ -57,8 +73,12 @@ class FocusGuard : AccessibilityService() {
         lastNotice = now
         prefs.edit().putInt("interruptions", prefs.getInt("interruptions", 0) + 1).apply()
         session?.guardAttempt()
-        Toast.makeText(this, if (sent) "Outside your study list · return to StudyLock"
-            else "Could not return Home · open StudyLock", Toast.LENGTH_SHORT).show()
+        val msg = when {
+            isEscapeSurface(pkg) -> "Settings locked during focus · wait for the timer"
+            sent -> "Outside your study list · return to StudyLock"
+            else -> "Could not return Home · open StudyLock"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -74,16 +94,20 @@ internal fun android.content.SharedPreferences.endSession() {
 internal fun Context.accepts(pkg: String): Boolean {
     val prefs = focusPrefs()
     if (prefs.getString("focus_mode", "") != StudyRules.LIST) return false
-    return StudyRules.accepted(pkg, prefs.getStringSet("focus_apps", emptySet()).orEmpty(),
-        pkg == packageName || pkg == "com.android.settings" ||
-            pkg == homePackage() || isSystemPackage(pkg))
+    val monitoring = prefs.getBoolean("monitoring_active", false)
+    // Core fix: Settings / package installer must NOT be treated as allowed while focus is active.
+    if (monitoring && isEscapeSurface(pkg)) return false
+    return StudyRules.accepted(
+        pkg,
+        prefs.getStringSet("focus_apps", emptySet()).orEmpty(),
+        pkg == packageName || pkg == homePackage() || isSystemPackage(pkg),
+    )
 }
 
 internal fun Context.isSystemPackage(pkg: String): Boolean {
     if (pkg.isBlank()) return false
+    if (isEscapeSurface(pkg)) return false
 
-    // Android reports the active keyboard and default dialer through system APIs.
-    // These vary by OEM and are safer to discover than to guess from package names.
     val defaultIme = runCatching {
         Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.let { ComponentName.unflattenFromString(it)?.packageName }
@@ -94,18 +118,14 @@ internal fun Context.isSystemPackage(pkg: String): Boolean {
 
     val systemPackages = setOf(
         "com.android.systemui",
-        "com.android.permissioncontroller", "com.google.android.permissioncontroller",
-        "com.android.packageinstaller", "com.google.android.packageinstaller",
         "com.android.dialer", "com.google.android.dialer", "com.android.phone",
         "com.android.incallui", "com.android.emergency", "com.google.android.gms",
-        // Common OEM keyboard and telephony UI packages. Active defaults are also
-        // recognised dynamically above, including third-party replacement keyboards.
         "com.samsung.android.honeyboard", "com.sec.android.inputmethod",
         "com.samsung.android.dialer", "com.samsung.android.app.telephonyui",
         "com.miui.inputmethod", "com.coloros.ime", "com.oplus.ime",
         "com.vivo.ime", "com.huawei.android.inputmethod", "com.huawei.inputmethod",
         "com.lge.ime", "com.sonyericsson.textinput.uxp", "com.asus.ime",
-        "com.google.android.inputmethod.latin", "com.android.inputmethod.latin"
+        "com.google.android.inputmethod.latin", "com.android.inputmethod.latin",
     )
     return pkg in systemPackages ||
         pkg.startsWith("com.android.inputmethod.") ||
