@@ -1,4 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="guard_disclosure">During a study list session, StudyLock checks app package names and returns Home for unapproved apps. It does not read screen contents. You can turn this off in Settings.</string>
-    <string name="feed_disclosure">Optional Shorts and Reels filter. During selected study sessions this service uses screen access to check visible player IDs in YouTube and Instagram and go back. No messages or images are read, saved or sent. Disable in Accessibility anytime.</string>
+    <string name="uninstall_guard_title">Turn on Uninstall Guard?</string>
+    <string name="uninstall_guard_warning">If you approve the Android prompt, StudyLock gets Device Administrator access. You can’t uninstall StudyLock while that access is active.\n\nDuring the timer, Settings and uninstall screens are blocked by the focus guard. StudyLock releases the admin when the session ends (or after a password exit).</string>
+    <string name="uninstall_guard_use">Use guard</string>
+    <string name="uninstall_guard_cancel">Keep off</string>
+    <string name="uninstall_guard_explanation">Device Administrator must stay on for this study session so uninstall is blocked. StudyLock deactivates it when the timer ends. During the session, focus guard also blocks Settings paths used to turn the guard off early.</string>
 </resources>
