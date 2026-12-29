@@ -95,6 +95,9 @@ def main(gui=True):
                     stale = server.token
                 finally:
                     # Drop the listener without sending a session-ended event.
+                    if server._discovery is not None:
+                        server._discovery.shutdown()
+                        server._discovery.server_close()
                     server._server.shutdown()
                     server._server.server_close()
 

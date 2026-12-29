@@ -45,6 +45,7 @@ from studylock.phone_lock import (
     PHONE_PORT,
     AdbPhoneBlocker,
     PhoneLockServer,
+    remove_firewall_rule,
 )
 from studylock.session import (
     STATE_FILE,
@@ -53,6 +54,7 @@ from studylock.session import (
     clear_parking_lot,
     clear_session,
     install_startup,
+    ensure_phone_pairing_token,
     load_session,
     load_stats,
     remove_hosts_block,
@@ -107,6 +109,9 @@ def unlock_cleanup(held: bool = True, parking_lot: list[str] | None = None) -> N
         except Exception:
             pass
         _PHONE_SERVER = None
+    else:
+        # A previous process may have died before removing the companion rules.
+        remove_firewall_rule()
     if _PROXY:
         try:
             _PROXY.stop()
@@ -148,6 +153,7 @@ def _run_session(session: dict, *, network_preapplied: bool) -> None:
         save_session(session)
     require_phone_lock = bool(
         session.get("require_phone_lock", False) or session.get("phone_lock_wait_on_resume", False)
+        or (session.get("phone_was_paired", False) and session.get("pause_on_phone_breach", True))
     )
     if mode != "flowtime" and end_unix <= time.time():
         unlock_cleanup()
@@ -228,6 +234,11 @@ def _run_session(session: dict, *, network_preapplied: bool) -> None:
         _GUARD.start()
 
     if session.get("enable_phone_lock", True):
+        # Legacy session files have no token: save the first one before showing its QR.
+        previous_token = session.get("phone_pairing_token")
+        pairing_token = ensure_phone_pairing_token(session)
+        if pairing_token != previous_token:
+            save_session(session)
         _PHONE_SERVER = PhoneLockServer(
             block_name=session.get("block_name") or "Study block",
             mode=mode,
@@ -236,6 +247,7 @@ def _run_session(session: dict, *, network_preapplied: bool) -> None:
             if_then=session.get("if_then") or "",
             stake_note=session.get("stake_note") or "",
             port=PHONE_PORT,
+            token=pairing_token,
             android_companion=session.get("android_companion") or {},
         )
         ok_phone, phone_message = _PHONE_SERVER.start()
@@ -295,6 +307,8 @@ def _run_session(session: dict, *, network_preapplied: bool) -> None:
         session["mode"] = new_mode
         session["phone_timer_paused"] = bool(timer_paused)
         session["phone_timer_saved_at"] = time.time() if timer_paused else None
+        if phone_paired:
+            session["phone_was_paired"] = True
         if phone_paired or not timer_paused:
             session["phone_lock_wait_on_resume"] = False
         save_session(session)
@@ -986,7 +1000,7 @@ def main() -> None:
                 "StudyLock · Interrupted session",
                 "End the interrupted session and restore saved network settings?\n\n"
                 "Yes  —  End and restore. No phone or QR code needed.\n"
-                "No  —  Resume studying. Open Phone QR and scan the new code.\n\n"
+                "No  —  Resume studying. The paired phone will reconnect when Wi-Fi is available.\n\n"
                 "If this window stops responding, run StudyLock Emergency Restore from Start.",
                 default="no",
             )
@@ -1027,6 +1041,8 @@ def main() -> None:
 def prepare_session(session: dict) -> bool:
     """Put a durable session record in place before changing any network setting."""
     try:
+        if session.get("enable_phone_lock", True):
+            ensure_phone_pairing_token(session)
         save_session(session)
     except Exception as exc:
         messagebox.showerror("Session not started", f"Could not save session. Network unchanged.\n{exc}")

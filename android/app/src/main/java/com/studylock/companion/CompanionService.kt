@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -32,6 +34,10 @@ import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.Proxy
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -116,6 +122,7 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
 
     private val pollInFlight = AtomicBoolean(false)
     @Volatile private var sessionUrl = ""
+    private var nextDiscoveryAt = 0L
     private var lastMagnitude = 9.81f
     private var lastMotionAt = 0L
     @Volatile private var screenOff = false
@@ -344,13 +351,27 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
             val expected = sessionId
             network.execute {
                 try {
-                    val state = getJson("/api/state")
+                    val original = sessionUrl
+                    val heartbeat = JSONObject().put("visible", visibleForPc)
+                    // A successful heartbeat (not just a GET) confirms the PC
+                    // recognizes this phone, and returns its current state.
+                    var endpoint = original
+                    val state = try {
+                        postJson("/api/native_heartbeat", heartbeat, original)
+                    } catch (failure: Exception) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now < nextDiscoveryAt || !current() || sessionId != expected) throw failure
+                        nextDiscoveryAt = now + 8000L
+                        endpoint = discoverEndpoint(original) ?: throw failure
+                        if (!current() || sessionId != expected) return@execute
+                        postJson("/api/native_heartbeat", heartbeat, endpoint)
+                    }
                     require(state.getBoolean("ok"))
                     val contact = android.os.SystemClock.elapsedRealtime()
                     val config = state.optJSONObject("android_companion") ?: JSONObject()
                     val ended = state.getBoolean("ended") || !config.optBoolean("enabled", true)
                     handler.post {
-                        if (!current() || sessionId != expected) return@post
+                        if (!current() || sessionId != expected || sessionUrl != original) return@post
                         if (expireOfflineSession()) return@post
                         val prefs = focusPrefs()
                         val edit = prefs.edit().saveClock(prefs.clock().withContact(contact, ended))
@@ -359,14 +380,14 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
                             sessionUrl = ""
                             edit.remove("session_url")
                         } else {
+                            sessionUrl = endpoint
+                            if (endpoint != original) edit.putString("session_url", endpoint)
                             val oldPickup = pickupEnabled()
                             currentConfig = config
                             if (oldPickup != pickupEnabled()) refreshMotion()
                         }
                         edit.apply()
                     }
-                    if (!ended && current() && sessionId == expected)
-                        postJson("/api/native_heartbeat", JSONObject().put("visible", visibleForPc))
                 } catch (_: Exception) {
                     // Keep the last validated deadline, including across repeated failures.
                 } finally {
@@ -413,6 +434,27 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
 
     internal fun guardAttempt() {
         if (enabled("app_switch_alarm", true)) reportBreach("App outside the study list")
+    }
+
+    internal fun reconnect(endpoint: String, result: (Boolean) -> Unit) {
+        if (!current() || !validSessionUrl(endpoint)) { result(false); return }
+        val expected = sessionId
+        network.execute {
+            val ready = runCatching { checkPairing(apiUrl("/api/state", endpoint).toString()) == PairCheck.READY }.getOrDefault(false)
+            handler.post {
+                if (!current() || expected != sessionId || expireOfflineSession()) {
+                    result(false)
+                    return@post
+                }
+                if (ready) {
+                    sessionUrl = endpoint
+                    val prefs = focusPrefs()
+                    prefs.edit().putString("session_url", endpoint)
+                        .saveClock(prefs.clock().withContact(-1, true)).apply()
+                }
+                result(ready)
+            }
+        }
     }
 
     internal fun park(note: String, result: (Boolean) -> Unit) {
@@ -527,41 +569,61 @@ class CompanionService : VpnService(), SensorEventListener, TextToSpeech.OnInitL
         }
     }
 
-    private fun apiUrl(path: String): String {
-        val uri = Uri.parse(sessionUrl)
+    private fun apiUrl(path: String, endpoint: String): URL {
+        val uri = Uri.parse(endpoint)
         val builder = uri.buildUpon().encodedPath(path).clearQuery()
         uri.getQueryParameter("t")?.let { builder.appendQueryParameter("t", it) }
-        return builder.build().toString()
+        return URL(builder.build().toString())
     }
 
-    private fun getJson(path: String): JSONObject {
-        val connection = URL(apiUrl(path)).openConnection() as HttpURLConnection
+    private fun wifiNetworks(): List<android.net.Network> {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        return manager.allNetworks.filter {
+            manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+    }
+
+    private fun discoverEndpoint(endpoint: String): String? = runCatching {
+        val uri = Uri.parse(endpoint)
+        val token = uri.getQueryParameter("t") ?: return null
+        val port = if (uri.port > 0) uri.port else 80
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val wifi = wifiNetworks().firstOrNull()
+        val targets = wifi?.let { manager.getLinkProperties(it) }?.linkAddresses.orEmpty().mapNotNull {
+            (it.address as? Inet4Address)?.let { address -> PcDiscovery.broadcast(address, it.prefixLength) }
+        } + InetAddress.getByName("255.255.255.255")
+        val found = DatagramSocket().use { socket ->
+            if (wifi != null) wifi.bindSocket(socket)
+            PcDiscovery.find(socket, targets, port, token)
+        } ?: return null
+        uri.buildUpon().encodedAuthority("${found.hostAddress}:$port").build().toString()
+    }.getOrNull()
+
+    private fun postJson(path: String, payload: JSONObject, endpoint: String = sessionUrl): JSONObject {
+        val url = apiUrl(path, endpoint)
+        // A local Wi-Fi network may have no internet while mobile data is the default.
+        // Bind to Wi-Fi when the PC is on one of its directly connected subnets.
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val address = if (url.host.matches(Regex("[0-9.]+"))) runCatching {
+            InetAddress.getByName(url.host)
+        }.getOrNull() else null
+        val wifi = wifiNetworks().firstOrNull { network ->
+            address != null && manager.getLinkProperties(network)?.linkAddresses?.any {
+                PcDiscovery.sameSubnet(it.address, address, it.prefixLength)
+            } == true
+        }
+        val connection = (wifi?.openConnection(url, Proxy.NO_PROXY) ?: url.openConnection(Proxy.NO_PROXY)) as HttpURLConnection
         connection.connectTimeout = 2500
         connection.readTimeout = 2500
         connection.instanceFollowRedirects = false
         connection.useCaches = false
-        connection.requestMethod = "GET"
-        return try {
-            check(connection.responseCode == 200)
-            val raw = connection.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(raw)
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun postJson(path: String, payload: JSONObject) {
-        val connection = URL(apiUrl(path)).openConnection() as HttpURLConnection
-        connection.connectTimeout = 2500
-        connection.readTimeout = 2500
-        connection.instanceFollowRedirects = false
         connection.requestMethod = "POST"
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         try {
             OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
             check(connection.responseCode in 200..299)
-            connection.inputStream.close()
+            return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
             connection.disconnect()
         }

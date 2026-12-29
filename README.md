@@ -205,7 +205,7 @@ StudyLock aims to create meaningful friction and enforce the rules it can contro
 
 ## Recovery and safety
 
-**After a crash or shutdown** · Reopening an interrupted session offers **Yes** to end it and attempt network recovery without a phone, or **No** to resume. If you resume, open **Phone QR → Refresh QR** and scan the current code. A link from before the restart will expire. Use Emergency Restore if the window is inaccessible.
+**After a crash or shutdown** · Reopening an interrupted session offers **Yes** to end it and attempt network recovery without a phone, or **No** to resume. If you resume, keep both devices on the same Wi-Fi. The running Android companion automatically reconnects to the saved session, even when the PC receives a new local IP (with the updated APK and LAN discovery available). No second QR scan or Chrome is normally needed. For a legacy session or a network that blocks discovery, use **Phone QR → Refresh QR** on Windows and **Reconnect PC manually** in the running Android app. The phone timer does not reset. Use Emergency Restore if the window is inaccessible.
 
 StudyLock flushes new recovery records to disk before applying the corresponding restrictions. It refuses to re-enable its local proxy if the original proxy backup is missing or invalid. The Windows installer test simulates a process crash with network blocking off. It does not verify recovery from physical power loss.
 

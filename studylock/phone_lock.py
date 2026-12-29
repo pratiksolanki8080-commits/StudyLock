@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import http.server
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -76,6 +78,24 @@ def get_lan_ip() -> str:
     return "127.0.0.1"
 
 
+def _discovery_mac(token: str, kind: str, nonce: str) -> str:
+    return hmac.new(bytes.fromhex(token), f"StudyLock/1/{kind}/{nonce}".encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def discovery_reply(token: str, request: bytes) -> bytes | None:
+    # No session token or address is broadcast. Only a peer with the QR secret
+    # can solicit or validate a response. The source address is the new PC IP.
+    try:
+        prefix, nonce, proof = request.decode("ascii").split(" ")
+        if prefix != "SL1" or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+            return None
+        if not hmac.compare_digest(proof, _discovery_mac(token, "find", nonce)):
+            return None
+        return f"SL1 {nonce} {_discovery_mac(token, 'here', nonce)}".encode("ascii")
+    except (ValueError, UnicodeError):
+        return None
+
+
 def add_firewall_rule(port: int = PHONE_PORT) -> bool:
     """Best-effort inbound TCP firewall rule on Windows so phones on Wi-Fi can connect."""
     if os.name != "nt":
@@ -93,8 +113,14 @@ def add_firewall_rule(port: int = PHONE_PORT) -> bool:
             "action=allow",
             "protocol=TCP",
             f"localport={port}",
+            "remoteip=localsubnet",
         ]
     )
+    if code == 0:
+        # Same exact rule name so normal and emergency cleanup remove both.
+        _run_hidden(["netsh", "advfirewall", "firewall", "add", "rule",
+                     f"name={FIREWALL_RULE_NAME}", "dir=in", "action=allow",
+                     "protocol=UDP", f"localport={port}", "remoteip=localsubnet"])
     return code == 0
 
 
@@ -563,9 +589,10 @@ class PhoneLockServer:
         port: int = PHONE_PORT,
         on_park: Callable[[str], None] | None = None,
         android_companion: dict | None = None,
+        token: str | None = None,
     ) -> None:
         self.port = port
-        self.token = secrets.token_hex(16)
+        self.token = token if token and re.fullmatch(r"[0-9a-f]{32}", token) else secrets.token_hex(16)
         self.lan_ip = get_lan_ip()
         self.url = f"http://{self.lan_ip}:{self.port}/?t={self.token}"
         self._on_park = on_park
@@ -573,6 +600,7 @@ class PhoneLockServer:
         self._server: _ReusableHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._firewall_added = False
+        self._discovery: socketserver.UDPServer | None = None
 
         self._state = {
             "block_name": block_name or "StudyLock",
@@ -616,7 +644,7 @@ class PhoneLockServer:
                 def _check_token(self) -> bool:
                     qs = parse_qs(urlparse(self.path).query)
                     tok = (qs.get("t") or [""])[0]
-                    return tok == parent.token
+                    return hmac.compare_digest(tok.encode("utf-8"), parent.token.encode("ascii"))
 
                 def _send_json(self, code: int, payload: dict) -> None:
                     raw = json.dumps(payload).encode("utf-8")
@@ -709,6 +737,23 @@ class PhoneLockServer:
             self._server = _ReusableHTTPServer(("0.0.0.0", self.port), Handler)
             self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
             self._thread.start()
+            # DHCP discovery is optional: an existing address still works if
+            # UDP is blocked by the router or an enterprise firewall.
+            if self.port:
+                try:
+                    class DiscoveryHandler(socketserver.BaseRequestHandler):
+                        def handle(self) -> None:
+                            data, sock = self.request
+                            if len(data) != 101 or parent.snapshot_payload()["ended"]:
+                                return
+                            reply = discovery_reply(parent.token, data)
+                            if reply is not None:
+                                sock.sendto(reply, self.client_address)
+
+                    self._discovery = socketserver.UDPServer(("0.0.0.0", self.port), DiscoveryHandler)
+                    threading.Thread(target=self._discovery.serve_forever, daemon=True).start()
+                except OSError:
+                    self._discovery = None
             return True, self.url
         except Exception as e:
             if self._server is not None:
@@ -848,6 +893,10 @@ class PhoneLockServer:
 
     def stop(self) -> None:
         self.mark_ended(held=True)
+        if self._discovery is not None:
+            self._discovery.shutdown()
+            self._discovery.server_close()
+            self._discovery = None
         # Brief grace window so the phone receives the "unlocked" state on its next poll
         if self._server:
             srv = self._server
