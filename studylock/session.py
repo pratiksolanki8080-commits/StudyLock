@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -59,11 +60,20 @@ def clear_session() -> None:
         pass
 
 
+def ensure_phone_pairing_token(session: dict) -> str:
+    """One secret per saved focus session, never one per process."""
+    token = session.get("phone_pairing_token")
+    if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{32}", token):
+        token = secrets.token_hex(16)
+        session["phone_pairing_token"] = token
+    return token
+
+
 def adjust_phone_pause_for_resume(session: dict, now: float | None = None) -> bool:
     """
     Account for time spent powered off while the phone lock had paused the timer.
 
-    A resumed session must pair the phone again before its timer continues. Returns
+    A resumed session waits for the original phone to reconnect before continuing. Returns
     True when a paused-session marker was present and handled.
     """
     if not session.get("phone_timer_paused"):

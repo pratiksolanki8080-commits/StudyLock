@@ -242,6 +242,12 @@ try {
     Write-Status "Removed StudyLock auto-resume task and startup launchers where present."
 } catch { Add-Issue ("Could not fully remove auto-resume: " + $_.Exception.Message) }
 
+try {
+    Get-NetFirewallRule -DisplayName "StudyLock Phone Companion" -ErrorAction SilentlyContinue |
+        Remove-NetFirewallRule -ErrorAction Stop
+    Write-Status "Removed StudyLock companion firewall rules where present."
+} catch { Add-Issue ("Could not remove StudyLock companion firewall rules: " + $_.Exception.Message) }
+
 try { & ipconfig.exe /flushdns | Out-Null; if ($LASTEXITCODE -ne 0) { throw "ipconfig failed." }; Write-Status "Flushed the Windows DNS cache." } catch {
     Add-Issue ("Could not flush DNS cache: " + $_.Exception.Message)
 }

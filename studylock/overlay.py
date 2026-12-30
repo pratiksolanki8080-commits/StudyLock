@@ -74,6 +74,8 @@ ESSENTIAL_PROCS = {
     "applicationframehost.exe",
     "lockapp.exe",
     "textinputhost.exe",
+    "logonui.exe",
+    "systemsettingsbroker.exe",
 }
 
 
@@ -87,17 +89,18 @@ def _get_foreground_info() -> tuple[int, int, str]:
         return 0, 0, ""
     try:
         user32 = ctypes.windll.user32
-        hwnd = int(user32.GetForegroundWindow())
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        hwnd = int(user32.GetForegroundWindow() or 0)
         if not hwnd:
             return 0, 0, ""
-        length = int(user32.GetWindowTextLengthW(hwnd))
+        length = int(user32.GetWindowTextLengthW(ctypes.c_void_p(hwnd)))
         title = ""
         if length > 0:
             buf = ctypes.create_unicode_buffer(length + 1)
-            user32.GetWindowTextW(hwnd, buf, length + 1)
+            user32.GetWindowTextW(ctypes.c_void_p(hwnd), buf, length + 1)
             title = buf.value
         pid = ctypes.c_ulong(0)
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
         return hwnd, int(pid.value), title
     except Exception:
         return 0, 0, ""
@@ -107,9 +110,28 @@ def _minimize_hwnd(hwnd: int) -> None:
     if os.name != "nt" or not hwnd:
         return
     try:
-        ctypes.windll.user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+        ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 6)  # SW_MINIMIZE
     except Exception:
         pass
+
+
+def _is_windows_system_dialog(hwnd: int, executable: str) -> bool:
+    """Never minimize a native Windows modal alert (battery, power, etc.).
+
+    Match a system executable directory and the Win32 dialog class, not a
+    localized title that can be shared by a normal browser or study app.
+    """
+    root = ntpath.normcase(ntpath.normpath(os.environ.get("SystemRoot", r"C:\Windows")))
+    path = ntpath.normcase(ntpath.normpath(executable))
+    if not any(path.startswith(root + "\\" + folder + "\\")
+               for folder in ("system32", "systemapps", "syswow64")):
+        return False
+    try:
+        buf = ctypes.create_unicode_buffer(256)
+        ctypes.windll.user32.GetClassNameW(ctypes.c_void_p(hwnd), buf, len(buf))
+        return buf.value == "#32770"
+    except Exception:
+        return False
 
 
 class StudyOverlay:
@@ -507,7 +529,7 @@ class StudyOverlay:
         ).pack()
         tk.Label(
             frame,
-            text="Scan this code on the same Wi-Fi. Old links expire after a restart. Use Refresh QR if Wi-Fi changed.",
+            text="First time: scan on the same Wi-Fi. Already paired? The app reconnects automatically. Refresh QR only if needed.",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=CARD,
@@ -554,7 +576,7 @@ class StudyOverlay:
         ).pack(side="right")
 
         st = self.phone_lock.check_status()
-        status_txt = "✓ Phone paired & locked!" if st["connected"] else "Waiting for phone scan..."
+        status_txt = "✓ Phone paired & locked!" if st["connected"] else "Waiting for phone connection..."
         status_fg = SAGE if st["connected"] else AMBER
         self._phone_qr_status_lbl = tk.Label(
             frame,
@@ -1814,6 +1836,20 @@ class StudyOverlay:
             if not hwnd or pid == self._own_pid:
                 continue
 
+            pname = ""
+            if HAS_PSUTIL and pid:
+                try:
+                    proc = psutil.Process(pid)
+                    pname = proc.name()
+                    if self._normalize(pname) in ESSENTIAL_PROCS:
+                        continue
+                    if _is_windows_system_dialog(hwnd, proc.exe()):
+                        continue
+                except Exception:
+                    # A disappearing or protected window should not be minimized
+                    # based only on its title.
+                    continue
+
             if self.blocked_keywords and title:
                 tl = title.lower()
                 for kw in self.blocked_keywords:
@@ -1823,20 +1859,16 @@ class StudyOverlay:
                         self._show_nudge(f"Blocked keyword detected ('{kw}') — returning to focus.")
                         break
 
-            if self.allowed_apps and HAS_PSUTIL and pid:
-                try:
-                    pname = psutil.Process(pid).name()
-                    norm = self._normalize(pname)
-                    rest_music_allowed = (
-                        self._break_active
-                        and norm in REST_ALLOWED_PROCESSES
-                        and norm not in self.blocked_apps
-                    )
-                    if not self._is_allowed_proc(pname) and not rest_music_allowed:
-                        _minimize_hwnd(hwnd)
-                        self._show_nudge(f"App not on allow list: {pname}")
-                except Exception:
-                    pass
+            if self.allowed_apps and pname:
+                norm = self._normalize(pname)
+                rest_music_allowed = (
+                    self._break_active
+                    and norm in REST_ALLOWED_PROCESSES
+                    and norm not in self.blocked_apps
+                )
+                if not self._is_allowed_proc(pname) and not rest_music_allowed:
+                    _minimize_hwnd(hwnd)
+                    self._show_nudge(f"App not on allow list: {pname}")
 
     def _return_to_study_apps(self) -> None:
         """Yield the desktop once at APK handoff. Never steal focus on future ticks."""
@@ -1867,7 +1899,7 @@ class StudyOverlay:
 
         if self.require_phone_lock and not paired and not self._skipped_phone_req:
             timer_frozen = True
-            alert_txt = "Timer paused — scan the Phone Lock QR code to start."
+            alert_txt = "Timer paused — waiting for phone to connect. Scan only for first pairing."
         elif paired and breached and self.pause_on_phone_breach:
             timer_frozen = True
             alert_txt = f"📱 {st['breach_reason']} — Windows timer PAUSED until phone returns!"
@@ -1912,7 +1944,7 @@ class StudyOverlay:
             elif connected:
                 self.phone_btn.config(text="📱 Phone Locked ✓", fg=SAGE)
             else:
-                self.phone_btn.config(text="📱 Phone: Scan QR", fg=AMBER)
+                self.phone_btn.config(text="📱 Phone: Connect", fg=AMBER)
 
         if self._phone_qr_status_lbl is not None:
             try:
@@ -1924,7 +1956,7 @@ class StudyOverlay:
                     elif connected:
                         self._phone_qr_status_lbl.config(text="✓ Phone paired & locked!", fg=SAGE)
                     else:
-                        self._phone_qr_status_lbl.config(text="Waiting for phone scan on same Wi-Fi...", fg=AMBER)
+                        self._phone_qr_status_lbl.config(text="Waiting for phone connection on the same Wi-Fi...", fg=AMBER)
             except Exception:
                 pass
 

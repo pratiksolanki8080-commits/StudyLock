@@ -12,32 +12,50 @@ import xml.etree.ElementTree as ET
 PACKAGE = "com.studylock.companion"
 
 
+TOKEN = "0123456789abcdef" * 2
+SESSION_SECONDS = 60
+
+
 class Desktop(BaseHTTPRequestHandler):
     end_pc = threading.Event()
     end_seen = threading.Event()
+    offline = threading.Event()
+    heartbeats = 0
+
+    def state(self):
+        now = time.time()
+        ended = self.end_pc.is_set()
+        if ended:
+            self.end_seen.set()
+        data = json.dumps(dict(ok=True, ended=ended, mode="countdown",
+                               now_unix=now, end_unix=now if ended else now+SESSION_SECONDS)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b'{"ok":true}')
-
+        if self.offline.is_set():
+            self.send_error(503)
+        elif self.path == "/api/native_heartbeat?t=" + TOKEN:
+            Desktop.heartbeats += 1
+            self.state()
+        elif self.path.endswith("?t=" + TOKEN):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}')
+        else:
+            self.send_error(403)
 
     def do_GET(self):
-        if self.path == "/api/state?t=stale":
+        if self.offline.is_set():
+            self.send_error(503)
+        elif self.path == "/api/state?t=stale":
             self.send_error(403)
-        elif self.path == "/api/state?t=fresh":
-            now = time.time()
-            ended = self.end_pc.is_set()
-            if ended:
-                self.end_seen.set()
-            data = json.dumps(dict(ok=True, ended=ended, mode="countdown",
-                                   now_unix=now, end_unix=now if ended else now+30)).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+        elif self.path == "/api/state?t=" + TOKEN:
+            self.state()
         else:
             self.send_error(404)
 
@@ -62,6 +80,13 @@ def find(text, tap=False):
                 return node
     print([n.get("text", "")[:50] for n in root.iter("node") if n.get("text")])
     raise AssertionError(text)
+
+
+def remaining(node):
+    match = re.search(r"(\d{2}):(\d{2}):(\d{2})", node.get("text", ""))
+    assert match, node.attrib
+    h, m, sec = map(int, match.groups())
+    return h * 3600 + m * 60 + sec
 
 
 def open_link(key):
@@ -103,18 +128,33 @@ def main():
             open_link("stale")
             find("Session expired")
             find("OK", tap=True)
-            open_link("fresh")
+            open_link(TOKEN)
             switch = find("Uninstall guard")
             assert switch.get("checked") == "false" and switch.get("enabled") == "true"
             find("Alerts only", tap=True)
+            started = time.monotonic()
             find("Start", tap=True)
-            find("PC connected")
+            before = remaining(find("PC connected"))
+            first_count = Desktop.heartbeats
+            assert first_count > 0
+            # Simulate a laptop down for longer than the online-contact window.
+            Desktop.offline.set()
+            time.sleep(10)
+            offline = remaining(find("PC offline"))
+            assert 0 < offline < before, (before, offline)
+            Desktop.offline.clear()
+            after = remaining(find("PC connected"))
+            assert 0 < after < offline, (offline, after)
+            assert Desktop.heartbeats > first_count
+            print("Phone reconnected without QR or browser; its countdown kept running")
             Desktop.end_pc.set()
             assert Desktop.end_seen.wait(10), "PC end signal never delivered"
-            find("Independent phone timer")
+            detached = remaining(find("Independent phone timer"))
+            assert 0 < detached <= after
             # The PC sent ended=true and zero remaining seconds. Expiry must
             # still be automatic at the original Android deadline.
-            time.sleep(31)
+            time.sleep(max(0, SESSION_SECONDS + 4 - (time.monotonic() - started)))
+            find("Start without PC")
             print("PC end ignored, local expiry and phone-only session passed")
         finally:
             server.shutdown()

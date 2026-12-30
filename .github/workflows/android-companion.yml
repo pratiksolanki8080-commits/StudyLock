@@ -164,7 +164,7 @@ jobs:
           retention-days: 30
 
   review-pairing:
-    if: github.ref == 'refs/heads/review/phone-study-list' && github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/review/phone-study-list' || github.ref == 'refs/heads/fix/session-reconnect')
     needs: build-android
     uses: ./.github/workflows/android-pairing-smoke.yml
     permissions:

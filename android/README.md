@@ -152,4 +152,11 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`; the s
 
 ### Reconnecting after a PC restart
 
-Before starting monitoring, the companion checks the pasted or scanned link with the PC. An expired link cannot start monitoring or request device admin. Open **Phone QR → Refresh QR** in the resumed Windows session and scan again. When Windows is unreachable, choose whether to use the offline timer. A running phone session keeps its own clock. End it with your session password or wait for expiry before starting a different session.
+Before starting monitoring, the companion checks the pasted or scanned link with the PC. An expired link cannot start monitoring or request device admin.
+
+- After a laptop shutdown, resume the existing Windows session (choose **No — Resume studying** on the recovery prompt). The phone keeps its local timer and retries the saved connection in the background. No Chrome or new QR scan is required.
+- If the PC IP changes, the updated APK searches the same Wi-Fi network using a session-authenticated UDP request on port 17891. Discovery does not broadcast the QR token. Both devices need to be on a LAN that permits peer connections; internet access itself is not required.
+- If automatic discovery is unavailable or the session was created by an older Windows build, open **Phone QR → Refresh QR** on Windows and **Reconnect PC manually** in the active Android session. Enter the displayed link directly in StudyLock. Reconnecting does not restart or shorten its local timer, change its study list, or clear the password.
+- An explicitly ended Windows session detaches the phone. A new Windows session has a new secret. Phone-only sessions do not search for PCs.
+
+The phone remains independently timed; if it finishes before Windows, the PC may still require monitoring or the normal offline/recovery option.

@@ -47,8 +47,8 @@ class MainActivity : Activity() {
                 sec / 3600, (sec / 60) % 60, sec % 60)
             val title = when {
                 CompanionService.running == null -> "Local timer · monitoring service unavailable"
-                clock.contact < 0 -> "Independent phone timer"
-                !online -> "PC offline · phone timer"
+                clock.contact < 0 && focusPrefs().getString("session_url", "").isNullOrBlank() -> "Independent phone timer"
+                !online -> "PC offline · reconnecting automatically"
                 else -> "PC connected · phone timer"
             }
             label.text = "$title\n$time"
@@ -564,6 +564,30 @@ class MainActivity : Activity() {
             if (prefs.getBoolean("block_feeds", false)) panel.addView(
                 label(if (FeedGuard.connected) "✓  Reels and Shorts filter on" else "Short video filter disconnected", 14f, gold))
             if (prefs.getBoolean("family_filter", false)) panel.addView(label("✓  Adult filter on in Reader", 14f, sage))
+        }
+        if (!prefs.getString("session_url", null).isNullOrBlank()) {
+            add("Reconnect PC manually") {
+                val field = EditText(this).apply {
+                    hint = "http://PC-IP:17891/?t=…"
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+                    setSingleLine(true)
+                }
+                android.app.AlertDialog.Builder(this).setTitle("Reconnect without Chrome")
+                    .setMessage("Usually reconnection is automatic. If not, paste or type the current link from Phone QR on Windows. Your phone timer and study list stay unchanged.")
+                    .setView(field).setNegativeButton("Cancel", null)
+                    .setPositiveButton("Reconnect") { _, _ ->
+                        val service = CompanionService.running
+                        if (service == null) {
+                            Toast.makeText(this, "Monitoring service unavailable. Reopen StudyLock.", Toast.LENGTH_LONG).show()
+                        } else {
+                            service.reconnect(field.text.toString().trim()) { ok ->
+                                if (!isDestroyed) Toast.makeText(this,
+                                    if (ok) "PC link confirmed · reconnecting" else "Could not confirm PC link. Check Wi-Fi and the current code.",
+                                    Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }.show()
+            }
         }
         add("Park a thought on this phone") { localNotes() }
         if (!prefs.getString("session_url", null).isNullOrBlank()) add("Park a thought on PC") {
