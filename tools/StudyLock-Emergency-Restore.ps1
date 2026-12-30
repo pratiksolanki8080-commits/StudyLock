@@ -231,6 +231,7 @@ try {
 try {
     & schtasks.exe /Delete /TN "StudyLockResume" /F 2>$null | Out-Null
     & schtasks.exe /Delete /TN "StudyLockWatchdog" /F 2>$null | Out-Null
+    & schtasks.exe /Delete /TN "StudyLockSessionGuard" /F 2>$null | Out-Null
     foreach ($name in @("StudyLock_resume.bat", "StudyLock_resume.vbs")) {
         $path = Join-Path $startupDir $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
