@@ -1,1 +1,1 @@
-see_file
+RESTORE_FROM_ARTIFACTS
