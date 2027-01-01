@@ -461,6 +461,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 71) {
+            AdminConsent.pendingPackage = null
             if (!guardRequested()) releaseAdmin()
             if (!adminEnabled()) {
                 focusPrefs().edit().remove("request_admin").apply()
@@ -613,6 +614,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) AdminConsent.pendingPackage = null
         networkConsent = null
         if (endReceiverRegistered) runCatching { unregisterReceiver(sessionEndedReceiver) }
         super.onDestroy()

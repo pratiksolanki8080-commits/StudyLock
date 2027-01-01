@@ -44,6 +44,7 @@ class FocusGuard : AccessibilityService() {
         val mode = prefs.getString("focus_mode", "")
         if (mode != StudyRules.LIST || !prefs.getBoolean("monitoring_active", false)) return
         val pkg = event.packageName?.toString() ?: return
+        if (pkg == AdminConsent.pendingPackage) return
         if (accepts(pkg)) {
             if (pkg in prefs.getStringSet("focus_apps", emptySet()).orEmpty() ||
                 pkg == PhonePolicy.GOOGLE || pkg == packageName) session?.studyReturned()

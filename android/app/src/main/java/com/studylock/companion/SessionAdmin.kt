@@ -31,6 +31,7 @@ internal fun Context.adminEnabled() = runCatching {
 }.getOrDefault(false)
 
 internal fun Context.releaseAdmin() {
+    AdminConsent.pendingPackage = null
     focusPrefs().edit().remove("request_admin").apply()
     if (adminEnabled()) runCatching {
         getSystemService(DevicePolicyManager::class.java)?.removeActiveAdmin(
@@ -40,11 +41,13 @@ internal fun Context.releaseAdmin() {
     }
 }
 
+internal object AdminConsent { @Volatile var pendingPackage: String? = null }
 internal fun MainActivity.askForAdmin(): Boolean {
     if (!guardRequested() || !adminAvailable() || adminEnabled()) return false
     val prompt = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this, SessionAdmin::class.java))
         .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
             "Android requires deactivation before uninstall. StudyLock requests no device policies. Turn off anytime in StudyLock or Settings → Device admin apps.")
-    return runCatching { startActivityForResult(prompt, 71) }.isSuccess
+    AdminConsent.pendingPackage = prompt.resolveActivity(packageManager)?.packageName
+    return runCatching { startActivityForResult(prompt, 71) }.onFailure { AdminConsent.pendingPackage = null }.isSuccess
 }
