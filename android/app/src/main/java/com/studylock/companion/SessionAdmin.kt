@@ -13,6 +13,17 @@ class SessionAdmin : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) {
         if (!context.guardRequested()) context.releaseAdmin()
     }
+
+    override fun onDisableRequested(context: Context, intent: Intent): CharSequence {
+        if (context.guardRequested()) {
+            return "StudyLock uninstall guard stays on until the study timer ends (or you exit with the session password)."
+        }
+        return "Turn off StudyLock device admin?"
+    }
+
+    override fun onDisabled(context: Context, intent: Intent) {
+        context.focusPrefs().edit().remove("request_admin").apply()
+    }
 }
 
 internal fun guardShouldStayActive(monitoring: Boolean, requested: Boolean, expired: Boolean): Boolean =
@@ -51,7 +62,7 @@ internal fun Context.releaseAdmin() {
             ComponentName(this, SessionAdmin::class.java),
         )
     }.onFailure {
-        Toast.makeText(this, "Turn off StudyLock in Settings → Device admin apps after the timer.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Turn off StudyLock in Settings \u2192 Device admin apps after the timer.", Toast.LENGTH_LONG).show()
     }
 }
 
