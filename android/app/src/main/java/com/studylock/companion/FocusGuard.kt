@@ -23,7 +23,19 @@ internal fun Context.browserPackages() = packageManager.queryIntentActivities(
         .addCategory(Intent.CATEGORY_BROWSABLE), 0
 ).map { it.activityInfo.packageName }.toSet()
 
-/** Settings / uninstall / admin surfaces blocked mid-session. */
+/**
+ * True while a session is live, uninstall guard was requested, but Device Admin
+ * is not active yet. During this window the system Device Admin consent UI must
+ * stay reachable; Settings/uninstall stay blocked once admin is on.
+ */
+internal fun Context.adminSetupPending(): Boolean {
+    val prefs = focusPrefs()
+    if (!prefs.getBoolean("monitoring_active", false)) return false
+    if (!prefs.getBoolean("request_admin", false)) return false
+    return !adminEnabled()
+}
+
+/** Settings / uninstall / admin surfaces blocked mid-session (after admin is on). */
 internal fun isEscapeSurface(pkg: String): Boolean {
     if (pkg.isBlank()) return false
     val p = pkg.lowercase()
@@ -36,6 +48,19 @@ internal fun isEscapeSurface(pkg: String): Boolean {
     if (p.contains("deviceadmin") || p.contains("device_admin")) return true
     if (p == "com.google.android.packageinstaller") return true
     if (p.contains("permissioncontroller")) return true
+    return false
+}
+
+/** Surfaces used only to grant Device Admin — allowed while adminSetupPending(). */
+internal fun isDeviceAdminConsentSurface(pkg: String): Boolean {
+    if (pkg.isBlank()) return false
+    val p = pkg.lowercase()
+    if (p.contains("deviceadmin") || p.contains("device_admin")) return true
+    if (p == "com.android.settings" || p.startsWith("com.android.settings.")) return true
+    if (p.contains("settings") && (p.startsWith("com.samsung.") || p.startsWith("com.miui.") ||
+            p.startsWith("com.coloros.") || p.startsWith("com.oplus.") ||
+            p.startsWith("com.huawei.") || p.startsWith("com.oneplus.") ||
+            p.startsWith("com.vivo.") || p.startsWith("com.realme."))) return true
     return false
 }
 
@@ -95,8 +120,17 @@ internal fun Context.accepts(pkg: String): Boolean {
     val prefs = focusPrefs()
     if (prefs.getString("focus_mode", "") != StudyRules.LIST) return false
     val monitoring = prefs.getBoolean("monitoring_active", false)
-    // Core fix: Settings / package installer must NOT be treated as allowed while focus is active.
-    if (monitoring && isEscapeSurface(pkg)) return false
+    // Always allow StudyLock itself so the user can finish admin setup and use the app.
+    if (pkg == packageName) return true
+    // While Device Admin consent is still outstanding, allow the system admin prompt.
+    // Package installer stays blocked so uninstall is not opened during that window.
+    if (monitoring && isEscapeSurface(pkg)) {
+        if (adminSetupPending() && isDeviceAdminConsentSurface(pkg) &&
+            !pkg.lowercase().contains("packageinstaller")) {
+            return true
+        }
+        return false
+    }
     return StudyRules.accepted(
         pkg,
         prefs.getStringSet("focus_apps", emptySet()).orEmpty(),
